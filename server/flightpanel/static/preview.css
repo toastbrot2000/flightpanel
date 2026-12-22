@@ -141,6 +141,14 @@ h3 { margin: 28px 0 0; font-size: 1rem; line-height: 1.35; font-weight: 650; }
   60% { box-shadow: 0 0 0 6px oklch(0.82 0.16 145 / 0); }
 }
 
+/* Noch ohne Standort oder Sichtfeld: der eine nächste Schritt */
+.setup-link {
+  display: flex; align-items: center; justify-content: center; min-height: 48px; margin-top: 16px;
+  border-radius: var(--radius); background: var(--accent); color: var(--on-accent); font-weight: 650;
+  text-decoration: none;
+}
+.setup-link:hover { background: var(--accent-hover); color: var(--on-accent); }
+
 /* ------------------------------------------------------------------------------------------ In der Nähe -- */
 .columns { display: grid; gap: 40px; margin: 36px 0 0; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }

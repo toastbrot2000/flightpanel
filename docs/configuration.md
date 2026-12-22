@@ -39,7 +39,7 @@ Copy `.env.example` to `.env`; every setting is explained there. Missing or empt
 | `POLL_INTERVAL` | `20` | seconds between fetches (minimum 5) |
 | `ADSBIM`, `TRACK_ORIGIN` | `1`, `1` | routes from adsb.im before adsbdb; origin airport from the OpenSky track when no route is known |
 | `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | empty | OpenSky API client; anonymous gets 400 credits a day, with an account 4000 |
-| `ISS` | `1` | satellite orbit data from CelesTrak once a day (ISS, Tiangong, fresh Starlink trains), for the `iss`, `tiangong` and `starlink` cards |
+| `ISS` | `1` | satellite orbit data from CelesTrak once a day (ISS, Tiangong, fresh Starlink trains, the brightest other satellites), for the `iss`, `tiangong`, `starlink` and `bright` cards |
 | `WIDTH`, `HEIGHT` | `128`, `32` | display size; must match the firmware (`firmware/include/config.h`), and the layouts assume 32 px height |
 | `LOGO_FETCH`, `LOGO_SIZE`, `LOGO_MAX_ASPECT` | `1`, `32`, `1.5` | see [Airline logos](#airline-logos) |
 | `LOGO_URLS` | built-in list | own logo sources, comma-separated templates with `{iata}` or `{icao}`, optional `\|aspect` |
@@ -136,14 +136,16 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 
 With `SETTINGS_PAGE=1` there is a mobile-friendly page at `/settings`: on the LAN port for the LAN panel (no login, so anyone on your home network can change it), and for remote panels behind Cloudflare Access ([remote-panels.md](remote-panels.md)). It sets the same panel settings as `panels set` with the same validation, never `.env` settings, and saved values apply immediately. The page is in German.
 
+A new panel starts with a three-step setup: where it is (phone location, HTTPS only, or pasted coordinates), which way the window faces (tap a direction or measure it with the phone's compass; it covers 60° to each side), and what to show. It appears until `HOME_LAT`, `HOME_LON` and `VIEW_FROM` are set; `/settings?setup=1` opens it again, `/settings?all=1` skips it. Afterwards the page shows the view field, four topic switches (airport, satellites and sun, statistics, holidays and fun) and brightness with quiet hours. Single cards are under "Einzeln auswählen", all other settings under "Erweitert".
+
 ---
 
 ## Calibrating the view field
 
 Real sightings beat a sketch. Stand at the window with your phone:
 
-1. **Location:** copy the coordinates of the window from a map app (long press) and paste them; the settings page understands "latitude, longitude". Add `HOME_ALT_M`, your eye height above sea level.
-2. **Wait for planes.** The settings page lists all aircraft nearby, refreshed every 5 s: callsign, type, direction, elevation above the horizon, distance and whether it is in the view field. Without the settings page, read `nearby` in `/display.json`: `az` is the direction, `elev` the elevation.
+1. **Location:** copy the coordinates of the window from a map app (long press) and paste them into the setup of the settings page ("latitude, longitude"). Add `HOME_ALT_M`, your eye height above sea level.
+2. **Wait for planes.** The settings page ("Mit einem Flugzeug genau einstellen") lists all aircraft nearby, refreshed every 5 s: callsign, type, direction, elevation above the horizon, distance and whether it is in the view field. Without the settings page, read `nearby` in `/display.json`: `az` is the direction, `elev` the elevation.
 3. **Set the edges:** the view field runs clockwise from start to end (0 = north, 90 = east). When a plane disappears behind a building, use its direction as start or end of the view field (the page has buttons for that); use its elevation as minimum elevation for roofs and trees. The visibility range is how far you can still see planes: approaching aircraft are often visible at night from 50 to 60 km by their landing lights, high overflights are faint and clouds hide them.
 4. **Only the view field:** set `VIEW_ONLY=1` so the panel only shows what you can actually see.
 5. **Save**, watch a few more planes and adjust.

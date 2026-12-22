@@ -1,5 +1,5 @@
-// Einstellungsseite (settings.py, GET /settings): speichert als JSON, zeigt Fehler am Feld, übernimmt eingefügte
-// Koordinaten oder den Standort des Telefons und eicht das Sichtfeld mit den Flugzeugen aus display.json, als Liste
+// Einstellungsseite (settings.py, GET /settings): speichert als JSON, zeigt Fehler am Feld, schaltet Karten nach
+// Themen und eicht das Sichtfeld mit den Flugzeugen aus display.json, als Liste
 // und als Kompass. Eine Datei statt eines Skripts in der Seite: Die Content-Security-Policy erlaubt nur Skripte vom
 // Server selbst. Was von außen kommt (Callsigns und Typen aus ADS-B, Fehlertexte mit dem Getippten), kommt nur als
 // textContent auf die Seite, nie als HTML.
@@ -9,7 +9,6 @@
   const form = document.getElementById("settings");
   const status = document.getElementById("status");
   const saveButton = form.querySelector(".save");
-  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let dirty = false;
   let saving = false;
 
@@ -47,8 +46,7 @@
       say(message, "bad");
       return;
     }
-    const group = row.closest("details");
-    if (group) group.open = true;
+    for (let box = row.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
     error.textContent = friendly(message);
     error.hidden = false;
     row.classList.add("invalid");
@@ -145,7 +143,7 @@
     form.addEventListener(type, (event) => {
       const control = event.target;
       const row = control.closest && control.closest(".field");
-      if (!row || control.id === "paste") return;   // Einfügen setzt selbst
+      if (!row) return;
       if (row.classList.contains("invalid")) clearError(row);
       changed();
     });
@@ -202,67 +200,30 @@
     show();
   }
 
-  // Sprungmarken: die Gruppe aufklappen, dann hinscrollen
-  for (const link of document.querySelectorAll(".jump a")) {
-    link.addEventListener("click", (event) => {
-      const target = document.querySelector(link.getAttribute("href"));
-      if (!target) return;
-      event.preventDefault();
-      target.open = true;
-      target.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
-    });
-  }
-
-  // --------------------------------------------------------------------------- Koordinaten einfügen --
-  // "52.52, 13.40" oder "52.52 13.40", wie Karten-Apps sie kopieren: Breite und Länge mit Punkt.
-  const COORDINATES = /^\s*(-?\d{1,3}(?:\.\d+)?)\s*(?:,\s*|\s+)(-?\d{1,3}(?:\.\d+)?)\s*$/;
-  const paste = document.getElementById("paste");
-  const pasteNote = document.getElementById("paste-note");
-  const pasteHint = pasteNote.textContent;
-
-  function pasteSay(text, tone) {
-    pasteNote.textContent = text;
-    pasteNote.className = tone ? "hint " + tone : "hint";
-  }
-
-  paste.addEventListener("input", () => {
-    const text = paste.value;
-    const match = COORDINATES.exec(text);
-    if (!text.trim()) {
-      pasteSay(pasteHint);
-      return;
+  // Themen: ein Schalter für mehrere Karten. Gespeichert werden nur die Karten; ist ein Teil an, steht der Schalter
+  // auf an und sagt es dazu.
+  const themes = [...form.querySelectorAll("[data-cards]")].map((toggle) => ({
+    toggle,
+    about: document.getElementById(toggle.getAttribute("aria-describedby")),
+    text: document.getElementById(toggle.getAttribute("aria-describedby")).textContent,
+    cards: toggle.dataset.cards.split(" ").map((key) => document.getElementById("f-" + key)),
+  }));
+  function showThemes() {
+    for (const theme of themes) {
+      const on = theme.cards.filter((card) => card.checked).length;
+      theme.toggle.checked = on > 0;
+      theme.about.textContent = on && on < theme.cards.length
+        ? on + " von " + theme.cards.length + " Karten an." : theme.text;
     }
-    if (!match || Math.abs(Number(match[1])) > 90 || Math.abs(Number(match[2])) > 180) {
-      pasteSay("Erwartet Breite und Länge mit Punkt, etwa 52.52, 13.40.", "bad");
-      return;
-    }
-    setField("HOME_LAT", match[1]);
-    setField("HOME_LON", match[2]);
-    pasteSay("Übernommen: Breite " + match[1] + ", Länge " + match[2] + ".", "good");
-  });
-
-  // Standort des Telefons: nur über HTTPS (der Zugang von außen), im Heimnetz über HTTP gibt es ihn nicht
-  const locate = document.getElementById("locate");
-  if (window.isSecureContext && "geolocation" in navigator) {
-    locate.hidden = false;
-    locate.addEventListener("click", () => {
-      locate.disabled = true;
-      pasteSay("Frage den Standort ab …");
-      navigator.geolocation.getCurrentPosition((position) => {
-        locate.disabled = false;
-        const lat = position.coords.latitude.toFixed(5);
-        const lon = position.coords.longitude.toFixed(5);
-        setField("HOME_LAT", lat);
-        setField("HOME_LON", lon);
-        pasteSay("Übernommen: Breite " + lat + ", Länge " + lon + " (auf etwa "
-          + Math.round(position.coords.accuracy) + " m genau).", "good");
-      }, () => {
-        locate.disabled = false;
-        pasteSay("Kein Standort: Der Browser hat ihn nicht freigegeben. Koordinaten lassen sich auch einfügen.",
-          "bad");
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-    });
   }
+  for (const theme of themes) {
+    theme.toggle.addEventListener("change", () => {
+      for (const card of theme.cards) card.checked = theme.toggle.checked;
+      showThemes();
+    });
+    for (const card of theme.cards) card.addEventListener("change", showThemes);
+  }
+  showThemes();
 
   // -------------------------------------------------------------------------------------------- Eichen --
   const calib = document.getElementById("calib");
@@ -270,6 +231,7 @@
   const planesNote = document.getElementById("planes-note");
   const calibNote = document.getElementById("calib-note");
   const compass = document.getElementById("compass");
+  const viewText = document.getElementById("view-text");
   const MAX_PLANES = 8;
   const REFRESH_MS = 5000;
   const HOLD_MS = 4000;                        // nach dem Antippen: die Liste steht still, nichts verrutscht
@@ -362,6 +324,14 @@
     }
   }
 
+  // Das Sichtfeld in Worten, unter dem Kompass
+  function describeView(from, to) {
+    const wind = (deg) => WINDS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+    if (!Number.isFinite(from) || !Number.isFinite(to)) return "";
+    if (Math.abs(to - from) >= 360) return "Blick rundum";
+    return "Blick von " + wind(from) + " bis " + wind(to) + " (" + Math.round(from) + "° bis " + Math.round(to) + "°)";
+  }
+
   // Kompass von oben, Norden oben: das Sichtfeld als Fächer, die Flugzeuge als Punkte nach Richtung und Entfernung
   function drawCompass() {
     if (!compass || !compass.getContext) return;
@@ -394,6 +364,7 @@
     // Sichtfeld
     let from = number("VIEW_FROM");
     let to = number("VIEW_TO");
+    viewText.textContent = describeView(from, to);
     if (Number.isFinite(from) && Number.isFinite(to)) {
       const all = Math.abs(to - from) >= 360 || (from === 0 && to === 360);
       const reach = Math.min(1, (Number.isFinite(number("VIEW_MAX_KM")) ? number("VIEW_MAX_KM") : range) / range);

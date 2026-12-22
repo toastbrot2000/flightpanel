@@ -43,6 +43,7 @@ TABLE = {("GET", "/"): EMAIL, ("GET", "/frame.png"): EMAIL, ("GET", "/display.js
          ("GET", "/stats"): EMAIL, ("GET", "/idle"): EMAIL, ("GET", "/static/preview.css"): EMAIL,
          ("GET", "/static/preview.js"): EMAIL, ("GET", "/settings"): EMAIL, ("POST", "/settings"): EMAIL,
          ("GET", "/static/settings.css"): EMAIL, ("GET", "/static/settings.js"): EMAIL,
+         ("GET", "/static/setup.js"): EMAIL, ("GET", "/static/location.js"): EMAIL,
          ("GET", "/panel/frame"): TOKEN,
          ("GET", "/panel/firmware.txt"): PUBLIC, ("GET", "/panel/firmware.bin"): PUBLIC}
 
@@ -243,7 +244,7 @@ def test_one_panel_never_reaches_another(tmp_path):
             anna, ben = app.panels["anna"], app.panels["ben"]
             ben.stats.day["aircraft"].add("3c0001")
             ben.model = replace(ben.model, source="nur-ben")
-            for path in ("/settings", "/settings?panel=ben", "/settings?id=ben"):
+            for path in ("/settings?all=1", "/settings?all=1&panel=ben", "/settings?all=1&id=ben"):
                 text = await (await client.get(path, headers={**browser(), "X-Panel-Id": "ben"})).text()
                 assert 'value="111"' in text and 'value="222"' not in text, path
             stats = await (await client.get("/stats?panel=ben", headers=browser())).json()

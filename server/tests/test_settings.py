@@ -66,7 +66,7 @@ def test_without_the_switch_there_is_no_page(tmp_path):
 def test_the_page_shows_every_panel_setting_and_every_card(tmp_path):
     async def run():
         async with page(tmp_path) as (_app, client):
-            r = await client.get("/settings")
+            r = await client.get("/settings?all=1")
             text = await r.text()
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
             inline_free(text)
@@ -78,9 +78,10 @@ def test_the_page_shows_every_panel_setting_and_every_card(tmp_path):
             assert 'placeholder="52.52"' in text and 'data-default="00:00-06:30"' in text  # Defaults
             assert 'name="layout-pick" value="C" checked>' in text                       # LAYOUT: Standard
             assert re.search(r'id="f-BLINK" data-key="BLINK"[^>]* checked>', text)        # BLINK: Standard an
-            assert 'id="paste"' in text and 'id="planes"' in text                           # Einfügen, Eichen
+            assert 'id="planes"' in text and 'href="/settings?setup=1"' in text            # Eichen, Einrichtung
             assert 'href="/settings"' in await (await client.get("/")).text()               # die Vorschau verlinkt sie
-            for name, kind in (("settings.js", "text/javascript"), ("settings.css", "text/css")):
+            for name, kind in (("settings.js", "text/javascript"), ("setup.js", "text/javascript"),
+                               ("location.js", "text/javascript"), ("settings.css", "text/css")):
                 r = await client.get(f"/static/{name}")
                 assert r.status == 200 and r.headers["Content-Type"] == f"{kind}; charset=utf-8", name
 
@@ -92,7 +93,7 @@ def test_stored_values_are_shown_and_escaped(tmp_path):
         async with page(tmp_path) as (app, client):
             app.db.panel_set_settings("home", {"HOME_LAT": "<script>alert(1)</script>", "VIEW_FROM": '110"><b>x',
                                                "LAYOUT": "b", "BLINK": "0", "CARD_PIGEON": "0", "CARD_CLOCK": "1"})
-            text = await (await client.get("/settings")).text()
+            text = await (await client.get("/settings?all=1")).text()
             assert "<script>alert" not in text and 'value="&lt;script&gt;alert(1)&lt;/script&gt;"' in text
             assert 'value="110&quot;&gt;&lt;b&gt;x"' in text and '"><b>' not in text
             assert 'name="layout-pick" value="B" checked>' in text
@@ -262,7 +263,7 @@ def test_too_much_is_refused_also_when_sent_in_pieces(tmp_path):
 
 def test_the_scripts_never_write_html():
     """Callsigns und Typen kommen aus ADS-B, Fehlertexte enthalten, was jemand getippt hat: nur textContent."""
-    for name in ("settings.js", "preview.js"):
+    for name in ("settings.js", "setup.js", "location.js", "preview.js"):
         with open(os.path.join(STATIC_DIR, name), encoding="utf-8") as f:
             js = f.read()
         for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function"):
@@ -275,7 +276,7 @@ def test_the_airport_is_set_by_the_owner_only(tmp_path):
     Die Seite zeigt sie, aber nicht zum Ändern; ein Speichern mit ihnen wird abgelehnt, nichts wird gespeichert."""
     async def run():
         async with page(tmp_path) as (app, client):
-            text = await (await client.get("/settings")).text()
+            text = await (await client.get("/settings?all=1")).text()
             for key in ("AIRPORT", "RUNWAY", "CURFEW"):
                 assert re.search(rf'id="f-{key}" data-key="{key}"[^>]* disabled', text), key
             assert "panels set" in text
@@ -286,3 +287,39 @@ def test_the_airport_is_set_by_the_owner_only(tmp_path):
                 assert stored(app) == {}
 
     asyncio.run(run())
+
+
+def test_a_new_panel_starts_with_the_setup_until_place_and_view_are_known(tmp_path):
+    """Ohne Standort oder Sichtfeld kommt die Einrichtung, danach die Einstellungen; ?setup=1 und ?all=1 wählen."""
+    async def run():
+        async with page(tmp_path) as (app, client):
+            async def is_setup(path):
+                r = await client.get(path)
+                text = await r.text()
+                assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
+                inline_free(text)
+                assert ('id="setup"' in text) != ('id="settings"' in text)
+                return 'id="setup"' in text
+            assert await is_setup("/settings") and not await is_setup("/settings?all=1")
+            assert "Panel einrichten" in await (await client.get("/")).text()
+            app.db.panel_set_settings("home", {"HOME_LAT": "48.09", "HOME_LON": "9.83"})      # Betreiber hat vorgesorgt
+            text = await (await client.get("/settings")).text()
+            assert 'data-place="1"' in text and 'data-view="0"' in text and "48.09" not in text
+            r = await save(client, {"VIEW_FROM": "0", "VIEW_TO": "360", "CARD_PIGEON": "0"})  # rundum, wie setup.js
+            assert r.status == 200
+            assert stored(app) == {"HOME_LAT": "48.09", "HOME_LON": "9.83", "VIEW_FROM": "0", "VIEW_TO": "360",
+                                   "CARD_PIGEON": "0"}
+            assert not await is_setup("/settings") and await is_setup("/settings?setup=1")
+            assert "Panel einrichten" not in await (await client.get("/")).text()
+
+    asyncio.run(run())
+
+
+def test_every_card_has_a_theme_except_clock_and_emergency():
+    from flightpanel.settings import THEMES, _themes
+    themed = [g for _, _, _, groups in THEMES for g in groups]
+    assert len(themed) == len(set(themed))
+    assert {c.id for c in CARDS if c.group not in themed} == {"clock", "alert"}
+    text = _themes({f"CARD_{c.id.upper()}": "0" for c in CARDS if c.group == "himmel"} | {"CARD_POKEDEX": "0"})
+    on = {t: bool(re.search(rf'aria-labelledby="theme-{t}"[^>]* checked>', text)) for t, *_ in THEMES}
+    assert on == {"flughafen": True, "himmel": False, "statistik": True, "extras": True}

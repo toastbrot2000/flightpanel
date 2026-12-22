@@ -1,10 +1,14 @@
-"""Einstellungsseite eines Panels (SETTINGS_PAGE=1): Standort, Sichtfeld, Anzeige, Helligkeit und Ruhezeit und die
-Leerlauf-Karten im Browser setzen, fürs Telefon gemacht, und das Sichtfeld am Fenster eichen. Geladen wird das Modul
-nur mit dem Schalter (web.make_web_app, web.make_public_app).
+"""Einstellungsseite eines Panels (SETTINGS_PAGE=1), fürs Telefon gemacht. Geladen wird das Modul nur mit dem
+Schalter (web.make_web_app, web.make_public_app).
 
-  GET  /settings   das Formular, gebaut aus den Panel-Feldern in config.py (Gruppe, Erklärung, Default): Es gibt keine
-                   zweite Liste der Einstellungen. Was gespeichert ist, steht im Feld, der Default als Platzhalter;
-                   jeder Wert geht durch html.escape.
+Zuerst die Einrichtung (render_setup, setup.js): Standort, Blickrichtung, Themen, ein Schritt je Bildschirm. Sie kommt
+von selbst, solange Standort oder Sichtfeld fehlt (web.needs_setup), und jederzeit mit ?setup=1; ?all=1 überspringt
+sie. Danach die Einstellungen (render): offen steht nur, was man öfter braucht (Fenster, Themen, Helligkeit und
+Ruhezeit), alles andere unter "Erweitert".
+
+  GET  /settings   die Einrichtung oder das Formular, gebaut aus den Panel-Feldern in config.py (Gruppe, Erklärung,
+                   Default): Was hier keinen Platz hat (WINDOW, CALIB, LIGHT), steht von selbst unter "Erweitert".
+                   Was gespeichert ist, steht im Feld, der Default als Platzhalter; jeder Wert geht durch html.escape.
   POST /settings   {"settings": {NAME: "Wert" | null}} als JSON; null oder leer setzt zurück. Geprüft genau wie
                    panels set (panels.check, panels.check_card), dann in die Datenbank, und main.App baut das Panel
                    sofort neu (_sync_panels). Ein Fehler gibt 400 mit {"error": Satz, "key": NAME oder null}; die
@@ -15,7 +19,8 @@ Handler zulassen (sonst 403): am LAN-Port eine Seite dieses Servers (web.same_or
 außen genau https://<PUBLIC_HOST> (web.make_public_app). Welches Panel gemeint ist, sagt der Resolver der Handler:
 am LAN-Port das Panel am LAN-Port, von außen das der Anmeldung.
 
-Skript und Stil liegen in static/ (settings.js, settings.css), nicht in der Seite: Die Content-Security-Policy
+Skripte und Stil liegen in static/ (settings.js, setup.js, location.js,
+settings.css), nicht in der Seite: Die Content-Security-Policy
 (web.SECURITY_HEADERS) lässt nur Dateien vom Server selbst laufen. Zum Eichen holt die Seite alle 5 s display.json
 und baut die Liste der Flugzeuge nur mit textContent: Callsigns und Typen kommen aus ADS-B, also von Fremden."""
 
@@ -44,39 +49,66 @@ from .config import (
     parse_layout,
 )
 from .panels import check, check_card
-from .web import Handlers, add, add_static, page_top, read_static
+from .web import Handlers, add, add_static, needs_setup, page_top, read_static
 
 log = logging.getLogger("settings")
 
 MAX_BODY = 16 * 1024
-STATIC = read_static("settings.css", "settings.js")
+STATIC = read_static("settings.css", "settings.js", "setup.js", "location.js")
 # Was die Seite als Feld zeigt: daneben kann ein Fehler stehen
 FIELDS = (frozenset(f.metadata["env"] for f in panel_fields())
           | frozenset(f"{CARD_PREFIX}{c.id.upper()}" for c in CARDS))
-OPEN = ("Standort", "Sichtfeld")        # aufgeklappt: darum geht es am Fenster
-INTRO = {
-    "Standort": "Wo das Fenster ist und welche Flugzeuge in Frage kommen.",
-    "Sichtfeld": ("Was man vom Fenster aus sieht. Am einfachsten unten eichen, mit einem Flugzeug, das gerade am "
-                  "Rand des Fensters vorbeifliegt."),
-    "Flughafen": "Welcher Flughafen zu diesem Panel gehört. Das stellt der Betreiber des Servers ein.",
-    "Anzeige": "Wie das Panel Flüge zeigt und wie lange.",
-    "Helligkeit": "Wie hell das Panel leuchtet, und wann es dunkel bleibt.",
-}
-CARDS_TITLE = "Karten"
-CARDS_INTRO = ("Was das Panel zeigt, wenn kein Flug zu sehen ist. Eine ausgeschaltete Karte kommt nie. Wie sie "
-               "aussehen, zeigt die Vorschau unter Live.")
+# Wo ein Feld steht; alle übrigen kommen nach ihrer Gruppe unter "Erweitert"
+CALIB = ("VIEW_FROM", "VIEW_TO", "VIEW_MIN_ELEV")
+WINDOW = ("VIEW_ONLY",)
+LIGHT = ("BRIGHTNESS_DAY", "BRIGHTNESS_EVENING", "QUIET_HOURS")
+# Themen: ein Schalter für alle Karten dieser Gruppen (cards.GROUPS). Uhr und Notfall gibt es nur einzeln.
+THEMES = (
+    ("flughafen", "Flughafen", "Starts, Landungen, Radar und das Wetter am Platz.", ("nützlich",)),
+    ("himmel", "Satelliten und Sonne", "Raumstationen, Starlink-Ketten, helle Satelliten, Auf- und Untergang.",
+     ("himmel",)),
+    ("statistik", "Statistik", "Tageszahlen, Sammelalbum und seltene Flugzeuge.", ("nerdig",)),
+    ("extras", "Feiertage und Spielereien", "Weihnachten, Neujahr und eine Taube.", ("saison", "spaß")),
+)
 INFO_NAMES = {"eta": "Landezeit", "alt": "Höhe", "dist": "Entfernung", "callsign": "Flugnummer"}
 
 PAGE = """<main class="page form-page">
 <header class="head">
 <h1>Einstellungen</h1>
-<p class="lead">Für dein Panel. Ein leeres Feld hat den Standardwert, der grau darin steht. Gespeichert wird alles
-zusammen, das Panel zeigt es nach wenigen Sekunden.</p>
 <noscript><p class="error">Speichern und Eichen brauchen JavaScript.</p></noscript>
 </header>
-<nav class="jump" aria-label="Abschnitte">{jump}</nav>
 <form id="settings" class="settings" action="/settings" method="post" novalidate>
-{groups}<div class="bar">
+<section class="block" aria-labelledby="t-window">
+<h2 id="t-window">Dein Fenster</h2>
+<div class="compass-wrap"><canvas id="compass" class="compass" width="320" height="320" role="img"
+ aria-label="Sichtfeld und Flugzeuge von oben, Norden oben"></canvas></div>
+<p class="view-text" id="view-text"></p>
+<a class="ghost wide" href="/settings?setup=1">Standort und Blickrichtung ändern</a>
+{window}<details class="more" id="calib-more">
+<summary>Mit einem Flugzeug genau einstellen</summary>
+<div class="more-body">
+{calib}</div>
+</details>
+</section>
+<section class="block" aria-labelledby="t-content">
+<h2 id="t-content">Was das Panel zeigt</h2>
+<p class="hint">Flüge kommen immer zuerst. Das hier läuft, wenn gerade keiner zu sehen ist.</p>
+{themes}<details class="more" id="cards-more">
+<summary>Einzeln auswählen</summary>
+<div class="more-body">
+{cards}</div>
+</details>
+</section>
+<section class="block" aria-labelledby="t-light">
+<h2 id="t-light">Helligkeit</h2>
+{light}</section>
+<details class="more advanced" id="advanced">
+<summary>Erweitert</summary>
+<div class="more-body">
+<p class="hint">Ein leeres Feld hat den Standardwert, der grau darin steht.</p>
+{advanced}</div>
+</details>
+<div class="bar">
 <p id="status" class="status" role="status">Alles gespeichert.</p>
 <button type="submit" class="save">Speichern</button>
 </div>
@@ -86,25 +118,60 @@ zusammen, das Panel zeigt es nach wenigen Sekunden.</p>
 </html>
 """
 
-PASTE = """<div class="field paste">
-<label for="paste">Koordinaten einfügen</label>
-<div class="paste-row">
+SETUP = """<main class="page setup-page">
+<noscript><p class="error">Die Einrichtung braucht JavaScript. <a href="/settings?all=1">Zu allen
+Einstellungen</a></p></noscript>
+<form id="setup" class="setup" action="/settings" method="post" novalidate>
+<p class="progress" id="progress" role="status">Schritt 1 von 3</p>
+<section class="step" data-step="1" aria-labelledby="s1">
+<h1 id="s1" tabindex="-1">Wo steht das Panel?</h1>
+<p class="lead">Damit es weiß, welche Flugzeuge und Satelliten bei dir vorbeikommen.</p>
+<button type="button" class="save wide" id="locate" hidden>Hier bin ich</button>
+<div class="field paste">
+<label class="label" for="paste">Koordinaten einfügen</label>
 <input type="text" id="paste" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="52.52, 13.40"
  aria-describedby="paste-note">
-<button type="button" class="ghost" id="locate" hidden>Hier bin ich</button>
+<p class="hint" id="paste-note">{place}</p>
 </div>
-<p class="hint" id="paste-note">Aus einer Karten-App kopiert, Breite und Länge: füllt die beiden Felder darunter.</p>
+</section>
+<section class="step" data-step="2" aria-labelledby="s2" hidden>
+<h1 id="s2" tabindex="-1">Wohin schaut das Fenster?</h1>
+<p class="lead">Tippe die Richtung an, in die du hinausschaust. {view}</p>
+<div class="dial" role="radiogroup" aria-labelledby="s2">
+{dial}</div>
+<button type="button" class="ghost wide" id="heading" hidden>Mit dem Handy messen</button>
+<p class="hint" id="heading-note" role="status"></p>
+</section>
+<section class="step" data-step="3" aria-labelledby="s3" hidden>
+<h1 id="s3" tabindex="-1">Was möchtest du sehen?</h1>
+<p class="lead">Flüge kommen immer zuerst. Das hier läuft, wenn gerade keiner zu sehen ist.</p>
+{themes}</section>
+<section class="step" data-step="4" aria-labelledby="s4" hidden>
+<h1 id="s4" tabindex="-1">Fertig</h1>
+<p class="lead">Dein Panel zeigt es in ein paar Sekunden.</p>
+<div class="device"><img id="result" class="screen" alt="Was das Panel gerade zeigt" width="768" height="192"></div>
+<div class="done-links"><a class="save wide" href="/">Zur Live-Ansicht</a>
+<a class="ghost wide" href="/settings">Weitere Einstellungen</a></div>
+</section>
+<p class="error" id="setup-error" role="alert" hidden></p>
+<div class="bar" id="setup-bar">
+<a class="skip" id="skip" href="/settings?all=1">Überspringen</a>
+<button type="button" class="ghost" id="back" hidden>Zurück</button>
+<button type="submit" class="save" id="next">Weiter</button>
 </div>
-<div class="pair">
+</form>
+</main>
+</body>
+</html>
 """
+# Die Richtungen im Kreis, Zeile für Zeile, in der Mitte rundum
+DIAL = (("NW", 315, "Nordwesten"), ("N", 0, "Norden"), ("NO", 45, "Nordosten"),
+        ("W", 270, "Westen"), ("Rundum", "all", "Rundum, etwa im Garten"), ("O", 90, "Osten"),
+        ("SW", 225, "Südwesten"), ("S", 180, "Süden"), ("SO", 135, "Südosten"))
 
-CALIBRATION = """<section class="calib" id="calib" aria-labelledby="calib-title">
-<h3 id="calib-title">Am Fenster eichen</h3>
-<p class="hint">Die Flugzeuge in der Nähe, die nächsten zuerst. Ist eines gerade am linken Rand des Fensters zu sehen,
-seine Richtung als linken Rand übernehmen, am rechten Rand als rechten; eines knapp über Dach oder Baum als
-Mindesthöhe. Danach speichern.</p>
-<div class="compass-wrap"><canvas id="compass" class="compass" width="320" height="320" role="img"
- aria-label="Sichtfeld und Flugzeuge von oben, Norden oben"></canvas></div>
+CALIBRATION = """<section class="calib" id="calib" aria-label="Flugzeuge in der Nähe">
+<p class="hint">Warte, bis ein Flugzeug genau am Rand deines Fensters zu sehen ist, und tippe bei ihm auf Links oder
+Rechts. Höhe übernimmst du, wenn es knapp über Dächern oder Bäumen steht.</p>
 <ol class="planes" id="planes"></ol>
 <p class="hint" id="planes-note">Lade Flugzeuge …</p>
 <p class="calib-note" id="calib-note" role="status"></p>
@@ -135,7 +202,9 @@ class SettingsPage:
     async def get(self, req: web.Request) -> web.Response:
         p = self.h.panel(req)
         row = self.h.app.db.panel_get(p.id)
-        return web.Response(text=render(row["settings"] if row else {}), content_type="text/html",
+        stored = row["settings"] if row else {}
+        setup = "setup" in req.query or (needs_setup(stored) and "all" not in req.query)
+        return web.Response(text=render_setup(stored) if setup else render(stored), content_type="text/html",
                             headers={"Cache-Control": "no-store"})
 
     async def post(self, req: web.Request) -> web.Response:
@@ -235,39 +304,62 @@ def _refuse(status: int, message: str, key: str | None = None) -> web.Response:
 
 
 # ------------------------------------------------------------------------------------------------- Seite --
-SCRIPTS = '<link rel="stylesheet" href="/static/settings.css">\n<script src="/static/settings.js" defer></script>\n'
+STYLE = '<link rel="stylesheet" href="/static/settings.css">\n'
+SCRIPTS = STYLE + '<script src="/static/settings.js" defer></script>\n'
+SETUP_SCRIPTS = (STYLE + '<script src="/static/location.js" defer></script>\n'
+                 '<script src="/static/setup.js" defer></script>\n')
 
 
 def render(settings: Mapping[str, object]) -> str:
-    """Die Seite zu den gespeicherten Einstellungen eines Panels (rohe Werte, wie sie in der Datenbank stehen)."""
+    """Die Einstellungen zu den gespeicherten Werten eines Panels (roh, wie sie in der Datenbank stehen)."""
+    rows = {f.metadata["env"]: _field(f, settings) for f in panel_fields()}
+
+    def take(keys: tuple[str, ...]) -> str:
+        return "".join(rows.pop(k) for k in keys)
+
+    window, calib, light = take(WINDOW), take(CALIB) + CALIBRATION, take(LIGHT)
     groups: dict[str, list[str]] = {}
     for f in panel_fields():
-        rows = groups.setdefault(f.metadata["panel"][0], [])
-        key = f.metadata["env"]
-        if key == "HOME_LAT":
-            rows.append(PASTE)                          # öffnet die Zeile für Breite und Länge
-        rows.append(_field(f, settings))
-        if key == "HOME_LON":
-            rows.append("</div>\n")
-    out = [_group(name, "".join(rows) + (CALIBRATION if name == "Sichtfeld" else ""), name in OPEN,
-                  INTRO.get(name, "")) for name, rows in groups.items()]
-    out.append(_group(CARDS_TITLE, _cards(settings), False, CARDS_INTRO))
-    jump = "".join(f'<a class="chip" href="#{_anchor(name)}">{html.escape(name)}</a>'
-                   for name in [*groups, CARDS_TITLE])
+        if f.metadata["env"] in rows:
+            groups.setdefault(f.metadata["panel"][0], []).append(rows[f.metadata["env"]])
+    advanced = "".join(f'<section class="group"><h3>{html.escape(name)}</h3>\n{"".join(g)}</section>\n'
+                       for name, g in groups.items())
     return (page_top("flightpanel · Einstellungen", "/settings", True, SCRIPTS)
-            + PAGE.format(groups="".join(out), jump=jump))
+            + PAGE.format(window=window, calib=calib, themes=_themes(settings), cards=_cards(settings), light=light,
+                          advanced=advanced))
 
 
-def _anchor(name: str) -> str:
-    return "g-" + re.sub(r"[^a-z]+", "-", name.lower().replace("ü", "ue").replace("ä", "ae").replace("ö", "oe"))
+def render_setup(settings: Mapping[str, object]) -> str:
+    """Die Einrichtung in drei Schritten. Was schon gespeichert ist, bleibt, bis man es hier ändert; Koordinaten
+    stehen nicht auf der Seite."""
+    have = {k.strip().upper() for k, v in settings.items() if _raw(v)}
+    dial = "".join(
+        f'<label class="wind{" all" if value == "all" else ""}"><input type="radio" name="dir" value="{value}" '
+        f'aria-label="{name}"><span>{short}</span></label>\n' for short, value, name in DIAL)
+    place = ("Ein Standort ist schon eingetragen. Stimmt er, geh einfach weiter."
+             if {"HOME_LAT", "HOME_LON"} <= have else
+             "In Google Maps oder Apple Karten lange auf dein Haus tippen und die Koordinaten kopieren.")
+    view = "Eine Richtung ist schon eingestellt. Stimmt sie, geh einfach weiter." if "VIEW_FROM" in have else ""
+    page = SETUP.format(place=place, view=view, dial=dial, themes=_themes(settings))
+    page = page.replace('id="setup" class', f'id="setup" data-place="{int({"HOME_LAT", "HOME_LON"} <= have)}" '
+                        f'data-view="{int("VIEW_FROM" in have)}" class', 1)
+    return page_top("flightpanel · Einrichten", "/settings", True, SETUP_SCRIPTS) + page
 
 
-def _group(name: str, body: str, is_open: bool, intro: str = "") -> str:
-    """Eine Gruppe zum Auf- und Zuklappen; auf dem Telefon ist die Seite sonst sehr lang."""
-    intro = f'<p class="intro">{html.escape(intro)}</p>\n' if intro else ""
-    return (f'<details class="group" id="{_anchor(name)}"{" open" if is_open else ""}>\n'
-            f'<summary><h2>{html.escape(name)}</h2></summary>\n<div class="group-body">\n{intro}{body}</div>\n'
-            f'</details>\n')
+def _themes(settings: Mapping[str, object]) -> str:
+    """Ein Schalter je Thema: an, sobald eine seiner Karten an ist. data-cards nennt sie; gespeichert werden immer
+    die Karten (CARD_<ID>), nie das Thema."""
+    out = []
+    for tid, title, about, groups in THEMES:
+        keys = [f"{CARD_PREFIX}{c.id.upper()}" for c in CARDS if c.group in groups]
+        on = any(not card_off(settings.get(k)) for k in keys)
+        out.append(f'<div class="field switch-field theme"><label class="switch"><span class="switch-text">'
+                   f'<span class="label" id="theme-{tid}">{html.escape(title)}</span>'
+                   f'<span class="hint" id="about-{tid}">{html.escape(about)}</span></span>'
+                   f'<input type="checkbox" role="switch" data-cards="{" ".join(keys)}" '
+                   f'aria-labelledby="theme-{tid}" aria-describedby="about-{tid}"{" checked" if on else ""}>'
+                   f'</label></div>\n')
+    return "".join(out)
 
 
 def _field(f: Field, settings: Mapping[str, object]) -> str:

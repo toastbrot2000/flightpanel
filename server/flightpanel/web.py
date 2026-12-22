@@ -46,7 +46,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from time import monotonic
 from typing import TYPE_CHECKING
@@ -139,6 +139,13 @@ def _by_group(cards) -> list[tuple[str, list]]:
     return list(groups.items())
 
 
+def needs_setup(settings: Mapping[str, object]) -> bool:
+    """Fehlt dem Panel noch Standort oder Sichtfeld? Dann beginnt die Einstellungsseite mit der Einrichtung, und die
+    Vorschau weist darauf hin."""
+    have = {k.strip().upper() for k, v in settings.items() if v is not None and str(v).strip()}
+    return not {"HOME_LAT", "HOME_LON", "VIEW_FROM"} <= have
+
+
 def page_top(title: str, current: str, settings: bool, extra: str = "") -> str:
     """Kopf jeder Seite: Titel, Stile und Skripte (extra), die Marke und, mit Einstellungsseite, die zwei Reiter.
     current: "/" oder "/settings"."""
@@ -158,7 +165,7 @@ PREVIEW_HTML = """<main class="page live">
  height="192"></div>
 <p class="state" id="s" data-mode="{mode}" aria-live="polite"{health}><span class="dot" aria-hidden="true"></span><span
  id="s-text">{state}</span>{back}</p>
-</section>
+{setup}</section>
 <div class="columns">
 <section class="sky" aria-labelledby="sky-title">
 <div class="section-head"><h2 id="sky-title">In der Nähe</h2><p class="meta" id="sky-meta"></p></div>
@@ -592,7 +599,9 @@ class Handlers:
                                                                      else "")),
             mode=mode, state=esc(state), back='<a class="back" href="/">zurück zu Live</a>' if mode == "demo" else "",
             health=' data-health="/health"' if "/health" in self.links else "",
-            keep=" Dauerhaft unter Einstellungen, Anzeige." if settings else "",
+            setup=('<a class="setup-link" href="/settings?setup=1">Panel einrichten</a>\n'
+                   if settings and needs_setup((self.app.db.panel_get(p.id) or {"settings": {}})["settings"]) else ""),
+            keep=" Dauerhaft unter Einstellungen, Erweitert." if settings else "",
             layouts="".join(f'<a class="seg" href="{esc(f"/?layout={x}")}"{current(x == layout)}>'
                             f'{esc(LAYOUT_NAMES[x])}</a>' for x in LAYOUTS),
             live=f'<a class="chip" href="{esc(f"/?layout={layout}")}"{current(not card)}>Live</a>',
