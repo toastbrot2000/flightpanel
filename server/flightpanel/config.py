@@ -579,6 +579,13 @@ def too_far(server: Config, panel: Config) -> str | None:
             f"{server.panel_max_km:g} km (PANEL_MAX_KM)")
 
 
+def needs_setup(settings: dict[str, str]) -> bool:
+    """Fehlt dem Panel noch Standort oder Sichtfeld? Dann beginnt die Einstellungsseite mit der Einrichtung, und
+    Vorschau und Panel weisen darauf hin (panel.setup_url)."""
+    have = {k.strip().upper() for k, v in settings.items() if v is not None and str(v).strip()}
+    return not {"HOME_LAT", "HOME_LON", "VIEW_FROM"} <= have
+
+
 def panel_fields() -> list[Field]:
     """Die Panel-Einstellungen (Felder mit panel=...), in der Reihenfolge der Klasse."""
     return [f for f in fields(Config) if f.metadata.get("panel")]

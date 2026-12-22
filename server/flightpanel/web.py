@@ -46,7 +46,7 @@ import logging
 import os
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from time import monotonic
 from typing import TYPE_CHECKING
@@ -55,8 +55,9 @@ from aiohttp import web
 from PIL import Image
 
 from .cards import ABOUT, GROUPS
-from .config import LAYOUT_NAMES, LAYOUTS, parse_layout
+from .config import LAYOUT_NAMES, LAYOUTS, needs_setup, parse_layout
 from .model import ARR, DEP, DisplayModel, Flight
+from .qr import setup_frame
 from .render import Renderer
 
 if TYPE_CHECKING:
@@ -137,13 +138,6 @@ def _by_group(cards) -> list[tuple[str, list]]:
     for c in cards:
         groups.setdefault(c.group, []).append(c)
     return list(groups.items())
-
-
-def needs_setup(settings: Mapping[str, object]) -> bool:
-    """Fehlt dem Panel noch Standort oder Sichtfeld? Dann beginnt die Einstellungsseite mit der Einrichtung, und die
-    Vorschau weist darauf hin."""
-    have = {k.strip().upper() for k, v in settings.items() if v is not None and str(v).strip()}
-    return not {"HOME_LAT", "HOME_LON", "VIEW_FROM"} <= have
 
 
 def page_top(title: str, current: str, settings: bool, extra: str = "") -> str:
@@ -522,6 +516,8 @@ class Handlers:
         return origin is not None and not self.origin_ok(origin, req)
 
     def _render(self, p: "Panel", layout: str | None = None, card: str | None = None) -> Image.Image:
+        if not layout and not card and p.setup_due(time.time()):
+            return setup_frame(p.setup_url, p.cfg.width, p.cfg.height)
         r = (Renderer(replace(p.cfg, layout=layout), self.app.logos, idle=p.idle, rotation=p.renderer.rotation)
              if layout else p.renderer)
         return r.render(p.model, time.time(), card=card or None)

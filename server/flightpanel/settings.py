@@ -2,7 +2,7 @@
 Schalter (web.make_web_app, web.make_public_app).
 
 Zuerst die Einrichtung (render_setup, setup.js): Standort, Blickrichtung, Themen, ein Schritt je Bildschirm. Sie kommt
-von selbst, solange Standort oder Sichtfeld fehlt (web.needs_setup), und jederzeit mit ?setup=1; ?all=1 überspringt
+von selbst, solange Standort oder Sichtfeld fehlt (config.needs_setup), und jederzeit mit ?setup=1; ?all=1 überspringt
 sie. Danach die Einstellungen (render): offen steht nur, was man öfter braucht (Fenster, Themen, Helligkeit und
 Ruhezeit), alles andere unter "Erweitert".
 
@@ -45,11 +45,12 @@ from .config import (
     default_text,
     is_owner_key,
     is_panel_key,
+    needs_setup,
     panel_fields,
     parse_layout,
 )
 from .panels import check, check_card
-from .web import Handlers, add, add_static, needs_setup, page_top, read_static
+from .web import Handlers, add, add_static, page_top, read_static
 
 log = logging.getLogger("settings")
 

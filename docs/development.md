@@ -60,6 +60,7 @@ To add a dependency, add it to `server/requirements.txt` (or `requirements-dev.t
 ```
 server/flightpanel/
   main.py        entry point: app (one fetch for all panels), fetch, weather, ISS and save loops
+  qr.py          QR code to the setup page on a new remote panel
   web.py         HTTP endpoints and preview page; settings.py the settings page; access.py Cloudflare Access checks
   config.py      server settings from .env (Config.from_env), panel settings from the database (Config.for_panel)
   db.py          SQLite database data/flightpanel.db: panels, statistics, album, cache, issues

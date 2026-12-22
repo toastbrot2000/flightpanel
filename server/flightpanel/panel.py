@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING
 from .astro import BrightTracker, Tracker, TrainTracker
 from .cards import CARDS
 from .cards.sky import SATS
-from .config import FW_CHANNELS, Config, in_hours
+from .config import FW_CHANNELS, Config, in_hours, needs_setup
 from .geo import haversine_km
 from .idle import IdleScreen
 from .model import DisplayModel, State
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 MAX_FETCH_KM = 250 * 1.852      # adsb.lol liefert höchstens 250 nm um einen Punkt
 REGION_MERGE_KM = 150           # Panels verschiedener Flughäfen teilen sich einen Abruf, wenn er so klein bleibt
 DAY_MIN = 24 * 60
+SETUP_CYCLE_S, SETUP_CODE_S = 60, 40     # vor der Einrichtung: von jeder Minute so lange der QR-Code zur Webseite
 ESP32_GAP_S = 30                # so lange ohne Abruf des Bildes: eine Lücke in /issues (esp32_gap)
 
 
@@ -116,6 +117,7 @@ class Panel:
         self.channel = fw_channel(channel)
         self.stats.cfg = cfg
         app = self.app
+        self.setup_url = self._setup_url()
         if app.catalog is not None:         # Tracker nur für eingeschaltete Karten: Rechenzeit nur, wo es sie gibt
             many = {"starlink": TrainTracker, "bright": BrightTracker}      # Karten für mehr als einen Satelliten
             self.sats = {cid: self.sats.get(cid) or (many[cid](cfg, app.catalog) if cid in many
@@ -130,6 +132,20 @@ class Panel:
                                names=app.names, airfield=self.airfield)
         self.renderer = Renderer(cfg, app.logos, idle=self.idle,
                                  rotation=self.renderer.rotation if self.renderer is not None else None)
+
+    def _setup_url(self) -> str:
+        """Die Einstellungsseite für ein Panel außer Haus, solange Standort oder Sichtfeld fehlt; sonst "". Das Panel
+        am LAN-Port richtet der Betreiber ein, und ohne Zugang von außen gäbe es keine Adresse."""
+        server = self.app.server_cfg
+        if self.id == server.lan_panel or not (server.public and server.settings_page):
+            return ""
+        row = self.app.db.panel_get(self.id)
+        return f"https://{server.public_host}/settings" if row and needs_setup(row["settings"]) else ""
+
+    def setup_due(self, now: float) -> bool:
+        """Ist gerade der QR-Code zur Einrichtung dran? Im Wechsel mit der normalen Anzeige: Wer die Einrichtung
+        überspringt, sieht trotzdem Flüge."""
+        return bool(self.setup_url) and now % SETUP_CYCLE_S < SETUP_CODE_S
 
     async def update_passes(self, now: float) -> None:
         """Die Überflüge jedes Satelliten über diesem Fenster (main.App.astro_loop)."""
