@@ -1,4 +1,4 @@
-"""Tag und Himmel: Uhr, Satelliten-Überflüge (ISS, Tiangong, Starlink-Ketten: SATS), Sonnenauf- und -untergang."""
+"""Tag und Himmel: Uhr, Satelliten-Überflüge (ISS, Tiangong, Starlink-Ketten, helle: SATS), Sonnenauf-/-untergang."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -43,6 +43,7 @@ SATS = {
     "iss": SatCard(ISS, "ISS", sprites.ISS, sprites.ISS_PAL),
     "tiangong": SatCard(TIANGONG, "Tiangong", sprites.SAT, sprites.SAT_PAL),
     "starlink": SatCard(0, "Starlink", sprites.TRAIN, sprites.TRAIN_PAL),     # 0: die Ketten des Katalogs
+    "bright": SatCard(0, "Satellit", sprites.SAT, sprites.BRIGHT_PAL),         # 0: der nächste der hellen
 }
 
 
@@ -58,15 +59,15 @@ def sat_cond(cid: str, ctx: Ctx):
     p = tr.next_pass(ctx.now)
     if p is None:
         return None
-    label = SATS[cid].label
+    label = getattr(tr, "label", "") or SATS[cid].label     # helle Satelliten: welcher als Nächstes kommt
     n = getattr(tr, "count", 0)             # Satelliten einer Kette
     if p.start <= ctx.now <= p.end:
         st = tr.state(ctx.now)
         if st is None:
             return None
-        # Eine Kette ist nie dringend: ob sie noch eine ist, weiß nur der Himmel
+        # Eine Kette ist nie dringend: ob sie noch eine ist, weiß nur der Himmel. Helle Satelliten kommen zu oft.
         return Hit({"pass": p, "now": True, "az": st[0], "el": st[1], "label": label, "n": n},
-                   urgent=cid != "starlink", weight=3 if cid == "starlink" else None)
+                   urgent=cid in ("iss", "tiangong"), weight=3 if cid in ("starlink", "bright") else None)
     if 0 < p.start - ctx.now <= 30 * 60:
         return Hit({"pass": p, "now": False, "label": label, "n": n}, weight=3 if p.start - ctx.now < 600 else 2)
     return None
@@ -85,8 +86,9 @@ def sat_draw(cid: str, img, ctx, d, t_in, f):
     sprites.blit(img, sat.sprite, W - 8, 2, sat.pal, f)
     room = W - 10                                           # links vom Sprite
 
-    def head(s: str) -> None:                               # groß, wenn es passt (ISS), sonst mittel (Tiangong)
-        text(img, FONT_BIG if FONT_BIG.text_width(s) <= room else FONT_MID, 0, ROW1, s, CYAN, f, room)
+    def head(s: str) -> None:                               # so groß, wie es passt (ISS groß, Raketenstufe klein)
+        font = next((x for x in (FONT_BIG, FONT_MID) if x.text_width(s) <= room), FONT_SMALL)
+        text(img, font, 0, ROW1, s, CYAN, f, room)
 
     if d["now"]:
         if ctx.blink_on:
@@ -116,6 +118,9 @@ tiangong_cond, tiangong_draw, tiangong_demo = (partial(sat_cond, "tiangong"), pa
                                                partial(sat_demo, "tiangong"))
 starlink_cond, starlink_draw, starlink_demo = (partial(sat_cond, "starlink"), partial(sat_draw, "starlink"),
                                                partial(sat_demo, "starlink"))
+
+bright_cond, bright_draw, bright_demo = (partial(sat_cond, "bright"), partial(sat_draw, "bright"),
+                                         partial(sat_demo, "bright"))
 
 
 # ------------------------------------------------------------------- Sonne --

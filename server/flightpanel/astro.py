@@ -38,6 +38,9 @@ STATIONS_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMA
 ISS_FALLBACK_URL = "https://tle.ivanstanojevic.me/api/tle/25544"
 TLE_URLS = [STATIONS_URL, ISS_FALLBACK_URL]
 STARLINK_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=starlink&FORMAT=TLE"   # Ketten (find_trains)
+VISUAL_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=TLE"       # die hellsten (bright_name)
+BRIGHT_MIN_ELEV = 30.0        # so hoch muss der Überflug eines hellen Satelliten mindestens kommen
+BRIGHT_STEP_S = 60            # grobe Suche nach Überflügen, danach fein (Tracker.compute_passes)
 TRAIN_MIN_N = 10              # so viele Satelliten mindestens in einer Kette
 TRAIN_MAX_SPAN_DEG = 60.0     # längs der Bahn höchstens so weit auseinander, sonst keine Kette mehr
 TRAIN_NEWEST = 12             # so viele der jüngsten Starts des Jahres werden angesehen
@@ -287,19 +290,24 @@ class Catalog:
     läuft, auch ohne Netz. Wo ein Satellit von einem Fenster aus steht und wann man ihn dort sieht, rechnet Tracker."""
 
     def __init__(self, db=None, session: aiohttp.ClientSession | None = None, issues=None,
-                 sources: list[str] | None = None, trains_url: str | None = None):
-        """trains_url: die Starlink-Liste für frische Ketten (STARLINK_URL); ohne gibt es keine."""
+                 sources: list[str] | None = None, trains_url: str | None = None, bright_url: str | None = None):
+        """trains_url: die Starlink-Liste für frische Ketten (STARLINK_URL), bright_url: die Liste der hellsten
+        Satelliten (VISUAL_URL); ohne sie gibt es keine."""
         self.db = db
         self.session = session
         self.issues = issues
         self.sources = list(sources if sources is not None else TLE_URLS)
         self.trains_url = trains_url
+        self.bright_url = bright_url
         self.year: int | None = None    # Startjahr für find_trains (Tests), sonst das aktuelle
         self.orbits: dict[int, Orbit] = {}
         self.trains: list[Train] = []
         self.trains_version = 0         # zählt neue Ketten: TrainTracker rechnet dann neu
+        self.bright: list[tuple[str, str, str]] = []    # (Name fürs Panel, Zeile 1, Zeile 2)
+        self.bright_version = 0         # zählt neue Listen: BrightTracker rechnet dann neu
         self.fetched: float = 0
         self.version = 0                # zählt neue Bahndaten irgendeines Satelliten
+        self.bright_tried: float = 0    # letzter Versuch, auch ein gescheiterter: höchstens einer am Tag
         self.last_error: str | None = None
         if db is not None:
             self._load()
@@ -318,6 +326,7 @@ class Catalog:
                     self.trains.append(Train(**t))
                 except TypeError:
                     continue
+            self.bright = [tuple(b) for b in doc.get("bright", []) if len(b) == 3]
             return
         text = self.db.state_get("tle")                 # Altbestand: nur die ISS
         if text:
@@ -362,13 +371,15 @@ class Catalog:
             return
         sats = {str(n): {"name": o.name, "l1": o.tle[0], "l2": o.tle[1]} for n, o in self.orbits.items() if o.tle}
         self.db.state_set("tle_sats", {"fetched": self.fetched, "sats": sats,
-                                       "trains": [asdict(t) for t in self.trains]})
+                                       "trains": [asdict(t) for t in self.trains],
+                                       "bright": [list(b) for b in self.bright]})
 
     def usable(self, now: float) -> bool:
         return any(o.usable(now) for o in self.orbits.values())
 
     def needs_tle(self, now: float) -> bool:
-        return not any(o.tle for o in self.orbits.values()) or now - self.fetched > TLE_REFRESH_S
+        return (not any(o.tle for o in self.orbits.values()) or now - self.fetched > TLE_REFRESH_S
+                or (bool(self.bright_url) and not self.bright and now - self.bright_tried > TLE_REFRESH_S))
 
     async def refresh(self) -> bool:
         """Alle Quellen der Reihe nach; die Ersatzquelle für die ISS nur, wenn die Gruppe sie nicht brachte. Ein
@@ -403,6 +414,20 @@ class Catalog:
                 fresh.add(0)
             except Exception as e:
                 errors.append(f"{self.trains_url.split('/')[2]} (starlink): {e or type(e).__name__}")
+        if self.bright_url:
+            self.bright_tried = time.time()
+            try:
+                async with self.session.get(self.bright_url, timeout=aiohttp.ClientTimeout(total=30)) as r:
+                    if r.status >= 400:
+                        raise RuntimeError(f"HTTP {r.status}")
+                    text = await r.text()
+                bright = [(label, l1, l2) for n, l1, l2 in parse_tles(text) if (label := bright_name(n))]
+                if not bright:
+                    raise RuntimeError("keine Bahnelemente in der Antwort")
+                self.bright, self.bright_version = bright, self.bright_version + 1
+                fresh.add(-1)
+            except Exception as e:
+                errors.append(f"{self.bright_url.split('/')[2]} (visual): {e or type(e).__name__}")
         if fresh:
             self.fetched = time.time()
             self._save()
@@ -619,6 +644,85 @@ class TrainTracker:
     def state(self, now: float):
         b = self._next(now)
         return b[1].state(now) if b else None
+
+
+# ------------------------------------------------------------------------------- Helle Satelliten --
+# Aus Celestraks Liste der hellsten Satelliten nur, was man ohne Fernglas gut sieht, mit einem Namen fürs Panel.
+# Zenit-Oberstufen (SL-16 R/B) sind große, helle Zylinder; BlueBird hat riesige Antennen. ISS und Tiangong haben ihre
+# eigenen Karten, Hubble (HST) kommt über Deutschland nie hoch genug.
+BRIGHT_NAMES = (("SPACEMOBILE", "BlueBird"), ("BLUEBIRD", "BlueBird"), ("BLUEWALKER", "BlueWalker"),
+                ("SL-16 R/B", "Raketenstufe"), ("ENVISAT", "Envisat"), ("TERRA", "Terra"), ("AQUA", "Aqua"),
+                ("AJISAI", "Ajisai"), ("OKEAN-O", "Okean-O"), ("ALOS", "ALOS"), ("ERS-1", "ERS-1"),
+                ("ACS3", "Sonnensegel"))
+
+
+def bright_name(name: str) -> str | None:
+    """Der Name eines hellen Satelliten fürs Panel, None für alle, die keine Karte bekommen."""
+    return next((label for prefix, label in BRIGHT_NAMES if name.startswith(prefix)), None)
+
+
+class BrightTracker:
+    """Die hellen Satelliten (Catalog.bright) von einem Fenster aus, mit der Schnittstelle eines Trackers: der nächste
+    Überflug irgendeines, der mindestens BRIGHT_MIN_ELEV hoch kommt und durchs Sichtfeld geht (es sind genug, die
+    übrigen wären nur Unruhe); label nennt ihn. Gesucht wird nur, solange es dunkel ist, erst grob, dann fein."""
+
+    def __init__(self, cfg, catalog: "Catalog"):
+        self.cfg = cfg
+        self.catalog = catalog
+        self.found: list[tuple[Pass, str, Tracker]] = []
+        self.passes_at: float = 0
+        self._version = -1
+        self.label = ""
+
+    @property
+    def passes(self) -> list[Pass]:
+        return [p for p, _, _ in self.found]
+
+    def usable(self, now: float) -> bool:
+        return any(now - tle_epoch(l1) < TLE_MAX_AGE_D * 86400 for _, l1, _ in self.catalog.bright)
+
+    def compute(self, start: float, hours: float = PASS_HOURS) -> list[tuple[Pass, str, Tracker]]:
+        cfg = self.cfg
+        grid = [start + i * BRIGHT_STEP_S for i in range(int(hours * 3600 / BRIGHT_STEP_S) + 1)]
+        dark = [t for t in grid if sun_position(t, cfg.home_lat, cfg.home_lon)[1] < DARK]
+        out = []
+        for label, l1, l2 in self.catalog.bright:
+            tr = Tracker(cfg, Orbit(label, (l1, l2)))
+            if not tr.usable(start):
+                continue
+            done = 0.0                      # bis hier ist schon fein gerechnet
+            for t in dark:
+                if t < done:
+                    continue
+                st = tr.state(t)
+                if st is None or st[1] < PASS_MIN_ELEV or not st[3]:
+                    continue
+                done = t + 20 * 60          # länger ist keiner dieser Satelliten am Himmel
+                for p in tr.compute_passes(t - BRIGHT_STEP_S, hours=21 / 60):
+                    if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None:
+                        out.append((p, label, tr))
+        return sorted(out, key=lambda x: x[0].start)
+
+    async def update_passes(self, now: float) -> None:
+        if now - self.passes_at < 3600 and self._version == self.catalog.bright_version:
+            return
+        version = self.catalog.bright_version
+        self.found = await asyncio.to_thread(self.compute, now - 600)
+        self.passes_at, self._version = now, version
+        log.info("Helle Satelliten: %d sichtbare Überflüge in %d h", len(self.found), PASS_HOURS)
+
+    def _next(self, now: float) -> tuple[Pass, str, Tracker] | None:
+        best = next((x for x in self.found if x[0].end >= now), None)
+        self.label = best[1] if best else ""
+        return best
+
+    def next_pass(self, now: float) -> Pass | None:
+        b = self._next(now)
+        return b[0] if b else None
+
+    def state(self, now: float):
+        b = self._next(now)
+        return b[2].state(now) if b else None
 
 
 def hhmm(t: float) -> str:

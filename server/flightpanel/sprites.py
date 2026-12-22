@@ -83,6 +83,7 @@ SAT = [
     "#.ooo.#",
 ]
 SAT_PAL = {"#": (220, 170, 50), "o": (210, 210, 220)}
+BRIGHT_PAL = {"#": (90, 170, 190), "o": (230, 230, 240)}      # irgendein heller Satellit: Flügel türkis
 # Eine Starlink-Kette: Lichter in einer Reihe
 TRAIN = [
     "......#",

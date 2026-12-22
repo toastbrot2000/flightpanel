@@ -307,3 +307,65 @@ def test_the_catalog_keeps_trains_and_a_tracker_follows_the_next_one(tmp_path):
     cat.trains, cat.trains_version = [], cat.trains_version + 1                    # Kette verteilt: weg
     asyncio.run(tr.update_passes(now + 3600))
     assert tr.next_pass(now + 3600) is None and tr.count == 0
+
+
+# --------------------------------------------------------------------------- Helle Satelliten --
+def _visual_text():
+    """Zwei echte Bahnen unter Namen aus Celestraks Liste visual, dazu drei, die keine Karte bekommen."""
+    from flightpanel.astro import parse_tles
+    (_, i1, i2), (_, c1, c2) = parse_tles(_stations_text())
+    return "\n".join((f"SL-16 R/B\n{i1}\n{i2}", f"SPACEMOBILE-003\n{c1}\n{c2}", f"HST\n{c1}\n{c2}",
+                      f"ISS (ZARYA)\n{i1}\n{i2}", f"SL-8 R/B\n{i1}\n{i2}")) + "\n"
+
+
+def test_bright_satellites_are_picked_named_and_stored(tmp_path):
+    db = Db(str(tmp_path / "f.db"))
+    cat = Catalog(db, session=_Session(_Answer(200, _stations_text()), _Answer(200, _visual_text())),
+                  bright_url="https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=TLE")
+    assert asyncio.run(cat.refresh()) and cat.last_error is None
+    assert [b[0] for b in cat.bright] == ["Raketenstufe", "BlueBird"]
+    assert Catalog(db).bright == cat.bright
+    cat.session = _Session(_Answer(200, _stations_text()), _Answer(503, "x"))       # Ausfall: die alten bleiben
+    assert asyncio.run(cat.refresh()) and "(visual): HTTP 503" in cat.last_error and len(cat.bright) == 2
+
+
+def test_an_old_database_without_bright_satellites_asks_once_and_not_in_a_loop(tmp_path):
+    db = Db(str(tmp_path / "f.db"))
+    old = Catalog(db)
+    old.set_tle_text(_stations_text(), fetched=time.time())
+    cat = Catalog(db, session=_Session(_Answer(200, _stations_text()), _Answer(503, "x")), bright_url="https://x/y")
+    assert cat.needs_tle(time.time())
+    asyncio.run(cat.refresh())
+    assert not cat.needs_tle(time.time() + 3600) and cat.needs_tle(time.time() + 25 * 3600)
+
+
+def test_the_bright_tracker_finds_the_passes_a_plain_tracker_finds():
+    """Die grobe Suche übersieht nichts: über zehn Nächte dieselben hohen Überflüge wie die feine Rechnung, und nur
+    die im Sichtfeld."""
+    from flightpanel.astro import BRIGHT_MIN_ELEV, BrightTracker, Tracker, parse_tles
+    cat = Catalog()
+    cat.bright = [("Raketenstufe", l1, l2) for _, l1, l2 in parse_tles(_stations_text())]
+    start = tle_epoch(cat.bright[0][1])
+    found = 0
+    for view in ((0, 360), (90, 200)):
+        cfg = make_cfg(home_lat=48.09, home_lon=9.83, view_from=view[0], view_to=view[1])
+        for day in range(0, 10):
+            t = start + day * 86400
+            want = [p for _, l1, l2 in cat.bright for p in Tracker(cfg, Orbit("x", (l1, l2))).compute_passes(t)
+                    if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None]
+            got = BrightTracker(cfg, cat).compute(t)
+            assert len(got) == len(want)
+            for (p, _, _), w in zip(got, sorted(want, key=lambda p: p.start), strict=True):
+                assert abs(p.max_time - w.max_time) <= 30 and abs(p.max_elev - w.max_elev) < 3
+            found += len(got)
+    assert found > 0
+
+
+def test_the_bright_tracker_names_the_next_one():
+    from flightpanel.astro import BrightTracker, Pass
+    bt = BrightTracker(make_cfg(), Catalog())
+    a, b = (Pass(s, s + 200, 50, s + 100, 0, 90, s) for s in (1000, 2000))
+    bt.found = [(a, "BlueBird", None), (b, "Envisat", None)]
+    assert bt.next_pass(900) is a and bt.label == "BlueBird"
+    assert bt.next_pass(1300) is b and bt.label == "Envisat"
+    assert bt.next_pass(2300) is None and bt.label == ""
