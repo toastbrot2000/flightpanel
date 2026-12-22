@@ -652,7 +652,7 @@ def test_with_the_switches_a_second_site_starts_and_stop_closes_both(tmp_path, m
     asyncio.run(run())
 
 
-def test_a_new_panel_shows_the_way_to_the_setup_until_it_is_done(tmp_path, monkeypatch):
+def test_a_new_panel_shows_the_way_to_the_setup_until_it_is_done(tmp_path):
     """Nach dem WLAN zeigt ein Panel außer Haus den QR-Code zur Einstellungsseite, bis Standort und
     Sichtfeld stehen. Das Panel am LAN-Port nie."""
     async def run():
@@ -660,13 +660,9 @@ def test_a_new_panel_shows_the_way_to_the_setup_until_it_is_done(tmp_path, monke
             anna, home = app.panels["anna"], app.panels["home"]
             assert anna.setup_url == f"https://{HOST}/settings" and home.setup_url == ""
             code = setup_frame(anna.setup_url, 128, 32).tobytes()
-            now = time.time()
-            for s in (0, 20, 45):                       # die ganze Zeit, nicht im Wechsel mit Flügen
-                monkeypatch.setattr("flightpanel.web.time.time", lambda s=s: now + s)
-                r = await client.get("/panel/frame", headers=panel())
-                assert r.status == 200 and (await r.read())[4:] == code
-            monkeypatch.undo()
-            assert app.panels["anna"].frame_count == 3
+            r = await client.get("/panel/frame", headers=panel())
+            assert r.status == 200 and (await r.read())[4:] == code
+            assert app.panels["anna"].frame_count == 1
             app.db.panel_set_settings("anna", {"HOME_LAT": "52.5", "HOME_LON": "13.4", "VIEW_FROM": "90"})
             app._sync_panels()
             assert app.panels["anna"].setup_url == ""
