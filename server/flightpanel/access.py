@@ -14,7 +14,7 @@ Was ein Token erfüllen muss:
     UnknownKey: KeySet holt die Liste neu)
   - Schlüssel: RSA, n mit MIN_BITS bis MAX_BITS Bit, e genau 65537; Signatur genau so lang wie n und kleiner
   - exp Pflicht, nbf nur wenn da, je LEEWAY_S Spielraum; iss genau https://<team>.cloudflareaccess.com;
-    type app; aud eine Liste, die das AUD-Tag der Anwendung enthält
+    type app; aud das AUD-Tag der Anwendung (so bei Service-Tokens) oder eine Liste, die es enthält
   - Identität: entweder email (klein geschrieben) oder common_name mit sub "" (Service-Token: die Client-ID),
     nie beides. Ob sie etwas darf, entscheidet die Datenbank (identities), nie das Token.
 
@@ -150,6 +150,8 @@ def verify(token: str, keys: dict[str, RsaKey], team: str, aud: str, now: float)
     if claims.get("iss") != f"https://{team}.cloudflareaccess.com" or claims.get("type") != "app":
         raise Invalid("iss oder type falsch")
     audience = claims.get("aud")
+    if isinstance(audience, str):                         # Service-Tokens: ein einzelner Text statt einer Liste
+        audience = [audience]
     if not (isinstance(audience, list) and aud in audience):
         raise Invalid("aud passt nicht")
     email, name = claims.get("email"), claims.get("common_name")

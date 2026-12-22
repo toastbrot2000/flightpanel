@@ -304,7 +304,7 @@ def test_a_bad_or_missing_token_is_401(tmp_path, case):
             other = enc(json.dumps(claims(EMAIL, BEN)).encode())
             headers = {
                 "missing": {}, "twice": CIMultiDict([(HEADER, good), (HEADER, good)]), "empty": {HEADER: ""},
-                "aud": browser(aud=["b" * 64]), "aud-string": browser(aud=AUD),
+                "aud": browser(aud=["b" * 64]), "aud-string": browser(aud="b" * 64),
                 "iss": browser(iss="https://andere.cloudflareaccess.com"), "type": browser(type="org"),
                 "expired": browser(exp=time.time() - 121), "not-yet": browser(nbf=time.time() + 121),
                 "alg-none": browser(header={"alg": "none", "kid": "testkey"}),

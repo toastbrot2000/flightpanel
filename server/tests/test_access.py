@@ -71,6 +71,12 @@ def test_a_browser_and_a_panel_token_are_recognized():
         "token", "0123456789abcdef0123456789abcdef.access", NOW - 5)
 
 
+def test_the_audience_may_be_a_single_string():
+    """So kommen echte Service-Tokens von Access (Dezember 2026): aud als Text, nicht als Liste (RFC 7519, 4.1.3)."""
+    assert verify(sign(service(aud=AUD)), KEYS, TEAM, AUD, NOW).kind == "token"
+    assert verify(sign(user(aud=AUD)), KEYS, TEAM, AUD, NOW).kind == "email"
+
+
 def test_rfc_7515_a2_signature_checks_out():
     v = load("rfc7515_a2.json")
     head, body, sig = v["jws"].split(".")
@@ -98,7 +104,8 @@ def test_wycheproof_pkcs1_vectors():
 
 
 @pytest.mark.parametrize("change", [
-    {"aud": AUD}, {"aud": ["b" * 64]}, {"iss": "https://andere.cloudflareaccess.com"}, {"type": "org"},
+    {"aud": "b" * 64}, {"aud": AUD + "0"}, {"aud": AUD[:-1]}, {"aud": ""}, {"aud": None}, {"aud": {AUD: 1}},
+    {"aud": ["b" * 64]}, {"iss": "https://andere.cloudflareaccess.com"}, {"type": "org"},
     {"exp": NOW - 61}, {"nbf": NOW + 61}, {"exp": None}, {"exp": True}, {"exp": "morgen"},
     {"common_name": "x.access"}, {"email": ""}, {"email": 5}], ids=str)
 def test_wrong_claims_are_refused(change):
