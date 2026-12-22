@@ -57,7 +57,8 @@ log = logging.getLogger("settings")
 MAX_BODY = 16 * 1024
 STATIC = read_static("settings.css", "settings.js", "setup.js", "location.js")
 # Was die Seite als Feld zeigt: daneben kann ein Fehler stehen
-FIELDS = (frozenset(f.metadata["env"] for f in panel_fields())
+OWN = [f for f in panel_fields() if not f.metadata.get("owner")]     # ohne, was nur der Betreiber setzt (Flughafen)
+FIELDS = (frozenset(f.metadata["env"] for f in OWN)
           | frozenset(f"{CARD_PREFIX}{c.id.upper()}" for c in CARDS))
 # Wo ein Feld steht; alle übrigen kommen nach ihrer Gruppe unter "Erweitert"
 CALIB = ("VIEW_FROM", "VIEW_TO", "VIEW_MIN_ELEV")
@@ -313,14 +314,14 @@ SETUP_SCRIPTS = (STYLE + '<script src="/static/location.js" defer></script>\n'
 
 def render(settings: Mapping[str, object]) -> str:
     """Die Einstellungen zu den gespeicherten Werten eines Panels (roh, wie sie in der Datenbank stehen)."""
-    rows = {f.metadata["env"]: _field(f, settings) for f in panel_fields()}
+    rows = {f.metadata["env"]: _field(f, settings) for f in OWN}
 
     def take(keys: tuple[str, ...]) -> str:
         return "".join(rows.pop(k) for k in keys)
 
     window, calib, light = take(WINDOW), take(CALIB) + CALIBRATION, take(LIGHT)
     groups: dict[str, list[str]] = {}
-    for f in panel_fields():
+    for f in OWN:
         if f.metadata["env"] in rows:
             groups.setdefault(f.metadata["panel"][0], []).append(rows[f.metadata["env"]])
     advanced = "".join(f'<section class="group"><h3>{html.escape(name)}</h3>\n{"".join(g)}</section>\n'
@@ -380,12 +381,6 @@ def _field(f: Field, settings: Mapping[str, object]) -> str:
     hidden = f'<input type="hidden" id="f-{key}" data-key="{key}" data-default="{default}" value="{esc(raw)}">\n'
     head = f'<div class="field" id="row-{key}">\n'
     group_label = f'<p class="label" id="label-{key}">{esc(ui.label)}</p>\n{hint}'
-    if f.metadata.get("owner"):                     # nur zu sehen: settings.js lässt gesperrte Felder weg
-        return (f'{head}<label class="label" for="f-{key}">{esc(ui.label)}</label>\n{hint}'
-                f'<div class="input"><input type="text" id="f-{key}" data-key="{key}" value="{esc(raw)}" '
-                f'placeholder="{default or "wie der Server"}" disabled aria-describedby="{described} owner-{key}">'
-                f'</div>\n'
-                f'<p class="hint" id="owner-{key}">Stellt der Betreiber ein (panels set).</p>\n{error}</div>\n')
     if isinstance(f.default, bool):
         on = parse(raw) if raw else f.default
         return (f'<div class="field switch-field" id="row-{key}">\n<label class="switch">'

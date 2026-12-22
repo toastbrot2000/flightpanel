@@ -72,7 +72,8 @@ def test_the_page_shows_every_panel_setting_and_every_card(tmp_path):
             inline_free(text)
             for f in panel_fields():
                 key = f.metadata["env"]
-                assert text.count(f'data-key="{key}"') == 1 and f'id="row-{key}"' in text, key
+                n = 0 if f.metadata["owner"] else 1             # was nur der Betreiber setzt, fehlt ganz
+                assert text.count(f'data-key="{key}"') == text.count(f'id="row-{key}"') == n, key
             for c in CARDS:
                 assert f'id="f-CARD_{c.id.upper()}" data-key="CARD_{c.id.upper()}" checked>' in text, c.id
             assert 'placeholder="52.52"' in text and 'data-default="00:00-06:30"' in text  # Defaults
@@ -273,17 +274,17 @@ def test_the_scripts_never_write_html():
 def test_the_airport_is_set_by_the_owner_only(tmp_path):
     """AIRPORT, RUNWAY und CURFEW (Region) stellt nur der Betreiber mit panels set: Über die Seite könnte ein Freund
     sein Panel sonst irgendwohin legen (PANEL_MAX_KM umgehen) und dem Server je Panel einen eigenen Abruf aufzwingen.
-    Die Seite zeigt sie, aber nicht zum Ändern; ein Speichern mit ihnen wird abgelehnt, nichts wird gespeichert."""
+    Die Seite zeigt sie nicht; ein Speichern mit ihnen wird abgelehnt, nichts wird gespeichert."""
     async def run():
         async with page(tmp_path) as (app, client):
             text = await (await client.get("/settings?all=1")).text()
             for key in ("AIRPORT", "RUNWAY", "CURFEW"):
-                assert re.search(rf'id="f-{key}" data-key="{key}"[^>]* disabled', text), key
-            assert "panels set" in text
+                assert f'"{key}"' not in text and f'f-{key}"' not in text, key
+            assert "panels set" not in text and " disabled" not in text
             for key, value in (("AIRPORT", "FMM"), ("RUNWAY", "240"), ("CURFEW", "00:00-05:00")):
                 r = await save(client, {"HOME_LAT": "52.45", key: value})
                 doc = await r.json()
-                assert r.status == 400 and "panels set" in doc["error"] and doc["key"] == key, key
+                assert r.status == 400 and "panels set" in doc["error"] and doc["key"] is None, key
                 assert stored(app) == {}
 
     asyncio.run(run())
