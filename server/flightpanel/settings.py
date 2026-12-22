@@ -63,7 +63,7 @@ FIELDS = (frozenset(f.metadata["env"] for f in OWN)
 # Wo ein Feld steht; alle übrigen kommen nach ihrer Gruppe unter "Erweitert"
 CALIB = ("VIEW_FROM", "VIEW_TO", "VIEW_MIN_ELEV")
 WINDOW = ("VIEW_ONLY",)
-LIGHT = ("BRIGHTNESS_DAY", "BRIGHTNESS_EVENING", "QUIET_HOURS")
+LIGHT = ("BRIGHTNESS_DAY", "BRIGHTNESS_EVENING", "IDLE_OFF", "QUIET_HOURS")
 # Themen: ein Schalter für alle Karten dieser Gruppen (cards.GROUPS). Uhr und Notfall gibt es nur einzeln.
 THEMES = (
     ("flughafen", "Flughafen", "Starts, Landungen, Radar und das Wetter am Platz.", ("nützlich",)),

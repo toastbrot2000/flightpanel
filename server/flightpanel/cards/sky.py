@@ -52,6 +52,9 @@ def _tracker(cid: str, ctx: Ctx):
     return ctx.astro.get(cid) if isinstance(ctx.astro, dict) else None
 
 
+WAKE_S = 5 * 60          # so lange vor einem Überflug geht ein dunkles Panel an (IDLE_OFF): Zeit, ans Fenster zu gehen
+
+
 def sat_cond(cid: str, ctx: Ctx):
     tr = _tracker(cid, ctx)
     if tr is None:
@@ -67,9 +70,11 @@ def sat_cond(cid: str, ctx: Ctx):
             return None
         # Eine Kette ist nie dringend: ob sie noch eine ist, weiß nur der Himmel. Helle Satelliten kommen zu oft.
         return Hit({"pass": p, "now": True, "az": st[0], "el": st[1], "label": label, "n": n},
-                   urgent=cid in ("iss", "tiangong"), weight=3 if cid in ("starlink", "bright") else None)
+                   urgent=cid in ("iss", "tiangong"), weight=3 if cid in ("starlink", "bright") else None,
+                   wake=True)
     if 0 < p.start - ctx.now <= 30 * 60:
-        return Hit({"pass": p, "now": False, "label": label, "n": n}, weight=3 if p.start - ctx.now < 600 else 2)
+        return Hit({"pass": p, "now": False, "label": label, "n": n}, weight=3 if p.start - ctx.now < 600 else 2,
+                   wake=p.start - ctx.now <= WAKE_S)
     return None
 
 

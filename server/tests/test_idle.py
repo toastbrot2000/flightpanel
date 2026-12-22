@@ -6,7 +6,8 @@ from PIL import Image
 
 from conftest import make_cfg
 from flightpanel.idle import Card, Hit, IdleScreen
-from flightpanel.model import DisplayModel
+from flightpanel.model import DisplayModel, Flight
+from flightpanel.render import Renderer
 
 ACTIVE = Hit()
 
@@ -103,3 +104,41 @@ def test_status_lists_every_card():
     states = {c["id"]: c["state"] for c in st["cards"]}
     assert states == {"clock": "active", "a": "active", "b": "off"}
     assert next(c for c in st["cards"] if c["id"] == "a")["data"] == {"x": 1}
+
+
+def test_the_panel_goes_dark_when_there_is_nothing_to_see():
+    """IDLE_OFF: nach der Wartezeit dunkel statt Karten in Dauerschleife; Dringendes und ein sichtbarer Satellit
+    wecken es, danach läuft die Wartezeit neu. Ohne den Schalter bleibt alles, wie es war."""
+    hits = {"sat": None}
+    cards = [card("clock"), card("a"), Card("sat", lambda ctx: hits["sat"], lambda *a: None)]
+    t0 = 1_000_000.0
+
+    def shown(idle, t):
+        return idle.draw(Image.new("RGB", (128, 32)), DisplayModel(empty=True), t)
+
+    idle = IdleScreen(make_cfg(idle_off=True, idle_off_minutes=10), cards)
+    assert shown(idle, t0) and shown(idle, t0 + 599)
+    assert shown(idle, t0 + 600) is None and shown(idle, t0 + 5000) is None
+    hits["sat"] = Hit()                                             # erst in einer halben Stunde: weckt nicht
+    assert shown(idle, t0 + 5010) is None
+    hits["sat"] = Hit(wake=True)
+    assert {shown(idle, t0 + 5020 + 12 * i) for i in range(10)} == {"sat"}
+    hits["sat"] = None
+    assert shown(idle, t0 + 5700) and shown(idle, t0 + 5760) is None
+    idle.active_at = t0 + 6000                                      # ein Flug (render.py)
+    assert shown(idle, t0 + 6010)
+
+    always = IdleScreen(make_cfg(), cards)
+    assert shown(always, t0) and shown(always, t0 + 90_000)
+
+
+def test_only_real_flights_keep_the_panel_awake():
+    cfg = make_cfg(idle_off=True)
+    r = Renderer(cfg, None, idle=IdleScreen(cfg, [card("clock")]))
+    r.draw_flight = lambda *a: None
+    fl = Flight(icao24="a", callsign="DLH1", status="ARR", dist_km=5, bearing=90, alt_ft=None,
+                speed_kt=None, track=None, vrate_fpm=None)
+    r.render(DisplayModel(flights=[fl]), 1000.0)
+    assert r.idle.active_at is None                                 # Beispielflüge der Webseite
+    r.render(DisplayModel(flights=[fl], source="adsbfi"), 1000.0)
+    assert r.idle.active_at == 1000.0

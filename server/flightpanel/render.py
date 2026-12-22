@@ -131,6 +131,8 @@ class Renderer:
             self.idle.draw(img, model, now, f)
             return img
 
+        if model.source not in ("none", "startup"):         # nicht die Beispielflüge der Webseite
+            self.idle.active_at = now
         if self.cfg.layout == "B":
             self._layout_b(img, model, now, f)
             return img

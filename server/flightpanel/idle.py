@@ -18,6 +18,9 @@ Auswahl pro Zeitscheibe (IDLE_SECONDS):
 Jede Karte lässt sich abschalten (CARD_<ID>=0). Hat keine Karte etwas zu zeigen,
 auch nicht die Uhr, bleibt das Panel dunkel.
 
+Mit IDLE_OFF=1 bleibt es auch dunkel, wenn IDLE_OFF_MINUTES lang kein Flug und nichts Dringendes zu sehen war. Dann
+wecken es nur noch ein Flug, eine dringende Karte oder ein Satellit, der gleich oder gerade zu sehen ist (Hit.wake).
+
 Gerendert wird bei jedem Abruf des ESP32 (alle 2 s); Animationen hängen nur von
 der Zeit seit Beginn der Scheibe ab, nicht von einem Bildzähler."""
 
@@ -47,6 +50,7 @@ class Hit:
     data: Any = None
     urgent: bool = False
     weight: float | None = None     # None: Gewicht der Karte
+    wake: bool = False              # lohnt den Blick nach draußen: weckt ein dunkles Panel (IDLE_OFF)
 
 
 @dataclass
@@ -108,6 +112,7 @@ class IdleScreen:
         self._recent: deque[str] = deque(maxlen=RECENT)
         self._errors: dict[str, float] = {}
         self.last_pick: str | None = None
+        self.active_at: float | None = None     # zuletzt ein Flug (render.py) oder etwas Weckendes, für IDLE_OFF
         for cid in sorted(cfg.cards_off - self.cards.keys()):
             log.warning("CARD_%s: keine solche Karte (IDs unter /idle)", cid.upper())
 
@@ -152,10 +157,18 @@ class IdleScreen:
         ok = {top, 4} if top == 3 and quiet else {top}
         return {cid: h for cid, h in pool.items() if self.cards[cid].tier in ok}
 
+    def _awake(self, cands: dict[str, Hit], now: float) -> dict[str, Hit]:
+        """IDLE_OFF: Solange kürzlich etwas zu sehen war, alle Karten; danach nur, was das Panel weckt."""
+        wake = {cid: h for cid, h in cands.items() if h.urgent or h.wake}
+        if wake or self.active_at is None:
+            self.active_at = now
+        dark = self.cfg.idle_off and now - self.active_at >= self.cfg.idle_off_minutes * 60
+        return wake if wake and self.cfg.idle_off else {} if dark else cands
+
     def pick(self, ctx: Ctx) -> tuple[str, Hit] | None:
         """Die Karte für diese Zeitscheibe; None, wenn keine etwas zu zeigen hat."""
         slot = self.slot(ctx.now)
-        cands = self.candidates(ctx)
+        cands = self._awake(self.candidates(ctx), ctx.now)
         urgent = sorted(cid for cid, h in cands.items() if h.urgent)
         if urgent:
             cid = urgent[slot % len(urgent)]

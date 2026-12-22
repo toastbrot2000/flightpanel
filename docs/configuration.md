@@ -118,6 +118,8 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 | `INFO_PAGES` | `eta,alt,dist,callsign` | info pages in order |
 | `BLINK` | `1` | `0`: nothing blinks except an emergency |
 | `IDLE_SECONDS` | `12` | seconds per idle card |
+| `IDLE_OFF` | `0` | `1` = the panel goes dark after `IDLE_OFF_MINUTES` without a flight, instead of cycling idle cards; a flight, an urgent card or a satellite pass (from 5 minutes before it starts) wakes it |
+| `IDLE_OFF_MINUTES` | `15` | waiting time for `IDLE_OFF` |
 | `IDLE_CLOCK_SHARE` | `0.35` | share of the clock among idle cards, 0 to 1 |
 | `BRIGHTNESS_DAY`, `BRIGHTNESS_EVENING` | `90`, `35` | brightness 0 to 255 |
 | `DAY_HOURS` | `08:00-19:00` | daytime brightness window |

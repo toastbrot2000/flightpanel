@@ -369,6 +369,14 @@ class Config:
                                    panel=("Anzeige", "Anteil der Uhr an den Leerlauf-Karten, 0 bis 1"),
                                    ui=Ui("Anteil der Uhr",
                                          "Wie oft zwischen den Karten die Uhr kommt.", "", slider=(0, 1, 0.05)))
+    idle_off: bool = _env("IDLE_OFF", False, panel=("Anzeige", "1 = dunkel, wenn länger nichts zu sehen ist"),
+                          ui=Ui("Dunkel, wenn nichts los ist",
+                                "Nach einer Weile ohne Flug geht das Panel aus. Ein Flug oder ein sichtbarer Satellit "
+                                "schaltet es wieder ein. Die Wartezeit steht unter Erweitert."))
+    idle_off_minutes: int = _env("IDLE_OFF_MINUTES", 15, _int(1, 24 * 60),
+                                 panel=("Anzeige", "Minuten ohne Flug, bis IDLE_OFF das Panel dunkel schaltet"),
+                                 ui=Ui("Wartezeit bis dunkel",
+                                       "Gilt mit dem Schalter „Dunkel, wenn nichts los ist“.", "min"))
     cards_off: frozenset[str] = frozenset()                 # CARD_<ID>=0, siehe for_panel
     iss: bool = _env("ISS", True)                           # Bahndaten von Celestrak
 
