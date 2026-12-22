@@ -281,7 +281,7 @@ The test pattern only runs after power-on. After any other restart (no data for 
 **Overall check:**
 
 - `/frame.png` in the browser next to the panel: identical?
-- `/health`: `esp32.alive` is `true`, `source.active` is `adsblol`, `logos` is filled.
+- `/health`: `esp32.alive` is `true`, `source.active` is `adsblol` or `adsbfi`, `logos` is filled.
 - Brightness: 90 during the day is clearly visible in a living room, 35 in the evening. Adjust with `panels set home BRIGHTNESS_DAY=90 BRIGHTNESS_EVENING=35` ([configuration.md](configuration.md#per-panel-settings)), no flashing needed.
 - Current: multimeter in the plus line at the screw terminal with a normal image. Expect less than 1.5 A.
 

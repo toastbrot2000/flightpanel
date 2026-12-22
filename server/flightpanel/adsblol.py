@@ -1,6 +1,10 @@
-"""adsb.lol: Community-Netz (ADS-B und MLAT), ohne Account und ohne Tageslimit.
+"""adsb.lol und adsb.fi: Community-Netze (ADS-B und MLAT), ohne Account, mit demselben Antwortformat.
 Liefert neben der Position auch den Flugzeugtyp (t) und die ADS-B-Kategorie
 (A7 = Hubschrauber), die OpenSky nicht hat.
+
+adsb.lol erlaubt seit Dezember 2026 nur noch 500 Abrufe am Tag und Adresse (Header x-ratelimit-limit: 500;w=86400).
+Danach übernimmt adsb.fi (main.fetch_states): private, nicht kommerzielle Nutzung mit Quellenangabe, höchstens ein
+Abruf pro Sekunde (github.com/adsbfi/opendata).
 
 Rate-Limit pro IP: Bei zu vielen Abrufen kommt HTTP 429 (vorher bis zu einige
 Sekunden verzögert). Dann Pause, 60 s, bei Wiederholung doppelt, bis 10 min.
@@ -11,6 +15,7 @@ Reihenfolge). Im Oktober 2026 brauchte einer davon 5 bis 17 s oder antwortete mi
 kurzem Warten ein zweiter Versuch: aiohttp reicht die Adressen aus seinem DNS-Cache
 reihum weiter, der zweite Versuch geht also an einen anderen Server."""
 
+import asyncio
 import logging
 import math
 import time
@@ -22,7 +27,6 @@ from .model import State
 
 log = logging.getLogger("adsblol")
 
-POINT_URL = "https://api.adsb.lol/v2/point/{lat:.4f}/{lon:.4f}/{nm}"
 MAX_POS_AGE_S = 30      # ältere Positionen verwerfen
 BACKOFF_MIN, BACKOFF_MAX = 60, 600
 ATTEMPT_TIMEOUTS_S = (5, 8)     # erster Versuch, zweiter an einen anderen Server
@@ -69,12 +73,17 @@ def parse(ac: dict) -> State | None:
 
 
 class AdsbLol:
+    KEY, NAME = "adsblol", "adsb.lol"
+    URL = "https://api.adsb.lol/v2/point/{lat:.4f}/{lon:.4f}/{nm}"
+    MIN_GAP_S = 0.0         # Mindestabstand zweier Abrufe
+
     def __init__(self, session: aiohttp.ClientSession):
         self.session = session
         self.last_ok: float = 0
         self.last_error: str | None = None
         self.backoff_until: float = 0
         self._backoff = 0
+        self._last_get = -math.inf
 
     async def fetch(self, lat: float, lon: float, radius_km: float) -> list[State]:
         """Flugzeuge im Umkreis. Hängt der erste Versuch, ein zweiter (siehe oben).
@@ -83,7 +92,7 @@ class AdsbLol:
         if wait > 0:
             raise Paused(f"Pause nach Rate-Limit, noch {wait:.0f} s")
         nm = max(1, min(250, math.ceil(radius_km / 1.852)))
-        url = POINT_URL.format(lat=lat, lon=lon, nm=nm)
+        url = self.URL.format(lat=lat, lon=lon, nm=nm)
         for attempt, limit in enumerate(ATTEMPT_TIMEOUTS_S, 1):
             try:
                 j = await self._get(url, limit)
@@ -92,13 +101,17 @@ class AdsbLol:
                 self.last_error = error_text(e)
                 if attempt == len(ATTEMPT_TIMEOUTS_S) or not isinstance(e, RETRY_ON):
                     raise
-                log.info("adsb.lol: %s, zweiter Versuch", self.last_error)
+                log.info("%s: %s, zweiter Versuch", self.NAME, self.last_error)
         self.last_ok = time.time()
         self.last_error = None
         self._backoff = 0
         return [s for s in (parse(ac) for ac in j.get("ac") or []) if s is not None]
 
     async def _get(self, url: str, limit: float) -> dict:
+        wait = self._last_get + self.MIN_GAP_S - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        self._last_get = time.monotonic()
         async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=limit)) as r:
             if r.status == 429:
                 self._backoff = min(BACKOFF_MAX, max(BACKOFF_MIN, self._backoff * 2))
@@ -107,3 +120,9 @@ class AdsbLol:
             if r.status >= 400:
                 raise RuntimeError(f"HTTP {r.status}")
             return await r.json(content_type=None)
+
+
+class AdsbFi(AdsbLol):
+    KEY, NAME = "adsbfi", "adsb.fi"
+    URL = "https://opendata.adsb.fi/api/v3/lat/{lat:.4f}/lon/{lon:.4f}/dist/{nm}"
+    MIN_GAP_S = 1.1

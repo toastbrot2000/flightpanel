@@ -24,7 +24,7 @@ All screens with images and the rules for when each appears: [docs/screens.md](d
 ## How it works
 
 ```
-adsb.lol (fallback: OpenSky) ──┐
+adsb.lol, adsb.fi, OpenSky ────┐
 adsb.im, adsbdb (routes) ──────┤
 OpenSky track (origin) ────────┼─> server (Python, Docker) ──HTTP /panel/frame──> ESP32 ──HUB75──> 2 panels
 METAR, CelesTrak (ISS) ────────┤   fetches every 20 s,          12 KB every 2 s         DMA refresh
@@ -97,7 +97,8 @@ Related open-source projects:
 **Data sources** used at runtime; please respect their terms of use and rate limits:
 
 - [adsb.lol](https://adsb.lol): aircraft positions, types and categories (data under ODbL)
-- [OpenSky Network](https://opensky-network.org): fallback positions and flight tracks for origin airports
+- [adsb.fi](https://adsb.fi): the same when adsb.lol's daily limit (500 requests per address) is reached; personal, non-commercial use only
+- [OpenSky Network](https://opensky-network.org): second fallback positions and flight tracks for origin airports
 - [adsb.im](https://adsb.im) and [adsbdb](https://www.adsbdb.com): routes and operator names
 - [Aviation Weather Center](https://aviationweather.gov) (NOAA), with NOAA's METAR files as fallback: weather
 - [CelesTrak](https://celestrak.org), with [tle.ivanstanojevic.me](https://tle.ivanstanojevic.me) as fallback: ISS orbital elements

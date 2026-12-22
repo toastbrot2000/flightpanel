@@ -333,7 +333,7 @@ class Config:
                                                 can_off=True))
 
     # --- Datenquellen. adsblol: Community-Netz ohne Account; fällt es aus, springt
-    # OpenSky ein. opensky: nur OpenSky.
+    # adsb.fi ein, dann OpenSky. opensky: nur OpenSky.
     mock: bool = _env("MOCK", False)
     source: str = _env("SOURCE", "adsblol", str.lower)
     poll_interval: int = _env("POLL_INTERVAL", 20, _int(5))

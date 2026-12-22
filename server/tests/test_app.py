@@ -863,7 +863,7 @@ def test_two_regions_mean_two_fetches_and_their_own_airfield(tmp_path):
         try:
             app.adsb = FakeAdsb()
             app.adsblol.fetch = fetch
-            app.opensky.fetch = no_opensky
+            app.adsbfi.fetch = app.opensky.fetch = no_opensky
             eltern, home = app.panels["eltern"], app.lan
             assert eltern.off is None and eltern.cfg.local_airport_iata == "FMM"
             assert eltern.airfield is not home.airfield and eltern.airfield.key == "course:FMM"
@@ -884,6 +884,48 @@ def test_two_regions_mean_two_fetches_and_their_own_airfield(tmp_path):
             assert len(calls) == 4 and not home.model.stale and eltern.model.stale    # nur Biberach dimmt
             assert app.last_model_ok == t + 2000 and app.counters["ok"] == 2
             assert app.opensky_interval() >= 2 * App(replace(cfg, data_dir=str(tmp_path)), env={}).poll_interval()
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_adsbfi_steps_in_first_and_opensky_serves_every_region(tmp_path):
+    """adsb.lol erlaubt seit Dezember 2026 nur 500 Abrufe am Tag: Danach liefert adsb.fi, für jede Region. Fällt auch
+    das aus, springt OpenSky ein, und zwar für jede Region, nicht nur für die erste."""
+    shutil.copy(os.path.join(DATA, "airports.json"), tmp_path)
+    panel_rows(tmp_path, eltern=ELTERN)
+    cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
+                   route_adsbim=False, track_origin=False)
+    fi, sky = [], []
+
+    async def limited(*a):
+        raise RuntimeError("HTTP 429")
+
+    async def adsbfi(lat, lon, radius_km):
+        fi.append(round(lat))
+        return []
+
+    async def opensky(box):
+        sky.append(box)
+        return []
+
+    async def run():
+        app = App(cfg, env={})
+        try:
+            app.adsb = FakeAdsb()
+            app.adsblol.fetch, app.adsbfi.fetch, app.opensky.fetch = limited, adsbfi, opensky
+            t = time.time()
+            await app.poll_once(t)
+            assert fi == [round(app.lan.cfg.home_lat), 48] and not sky
+            assert app.active_source == "adsbfi" and app.counters["adsbfi"] == 2
+            assert app.refresh_period() == app.poll_interval()          # so frisch wie mit adsb.lol
+            assert app.health()["source"]["active"] == "adsbfi"
+            app.adsbfi.fetch = limited
+            await app.poll_once(t + 20)
+            assert len(sky) == 2 and not app.panels["eltern"].model.stale
+            await app.poll_once(t + 40)
+            assert len(sky) == 2                                        # das Budget von OpenSky gilt je Region
         finally:
             await app.session.close()
 

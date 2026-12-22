@@ -1,8 +1,8 @@
 """Einstiegspunkt: python -m flightpanel.main
 
-App verbindet alles: Flugzeuge abrufen (adsb.lol, sonst OpenSky), einmal für alle Panels in einem Umkreis um alle
-(panel.py), daraus je Panel das Display-Modell bauen (build.py), Statistik führen, Wetter und ISS nachladen,
-Geändertes in die Datenbank schreiben (db.py: DATA_DIR/flightpanel.db). Was die Panels teilen (Quellen,
+App verbindet alles: Flugzeuge abrufen (adsb.lol, sonst adsb.fi, sonst OpenSky), einmal für alle Panels in einem
+Umkreis um alle (panel.py), daraus je Panel das Display-Modell bauen (build.py), Statistik führen, Wetter und ISS
+nachladen, Geändertes in die Datenbank schreiben (db.py: DATA_DIR/flightpanel.db). Was die Panels teilen (Quellen,
 Zwischenspeicher, Logos, Wetter, ISS-Bahndaten, der Flughafen: airfield.py), hält App einmal. Die Panels und ihre
 Einstellungen kommen aus der Datenbank, auch im laufenden Betrieb (panels.py). web.py liefert Bilder und Zustand
 des Panels am LAN-Port aus, gerendert wird bei jedem Abruf (render.py). Logos und mitgelieferte Daten liegen in
@@ -30,7 +30,7 @@ from aiohttp import web
 from . import USER_AGENT
 from .adsbdb import AdsbDb
 from .adsbim import AdsbIm
-from .adsblol import AdsbLol, Paused
+from .adsblol import AdsbFi, AdsbLol, Paused
 from .airfield import Airfield
 from .airlines import short_airline
 from .astro import STARLINK_URL, VISUAL_URL, Catalog
@@ -181,6 +181,7 @@ class App:
 
         # Quellen, für alle Panels gemeinsam
         self.adsblol = AdsbLol(self.session)
+        self.adsbfi = AdsbFi(self.session)
         self.opensky = OpenSky(self.session, cfg.opensky_client_id, cfg.opensky_client_secret)
         self.adsb = AdsbDb(self.session, cfg.adsbdb_base, self.cache, self.issues)
         self.adsbim = AdsbIm(self.session, self.cache, self.issues) if cfg.route_adsbim else None
@@ -199,10 +200,10 @@ class App:
         # Zustand
         self.started = time.time()
         self.active_source = cfg.source         # woher der letzte Abruf kam
-        self.adsblol_failing = False
-        self.opensky_last_try = 0.0
+        self.community_failing = False
+        self.opensky_last_try: dict[str, float] = {}     # je Region (Config.region_key)
         self.last_model_ok = 0.0                # letzter gelungener Abruf, für alle Panels
-        self.counters = {"polls": 0, "ok": 0, "fetches": 0, "adsblol": 0, "opensky": 0}
+        self.counters = {"polls": 0, "ok": 0, "fetches": 0, "adsblol": 0, "adsbfi": 0, "opensky": 0}
         self.refused = 0                        # Anfragen am LAN-Port, die web.lan_guard mit 421 abwies: nur die Zahl,
         self.refused_at = 0.0                   # und wann die letzte kam; der Host selbst wird nie gemerkt
         self.last_dream: dict | None = None     # was das letzte nächtliche Aufräumen getan hat
@@ -338,8 +339,8 @@ class App:
 
     # ------------------------------------------------------------ Abrufen --
     def poll_interval(self) -> int:
-        """Abstand zwischen zwei Abrufen. adsb.lol hat kein Tageslimit: POLL_INTERVAL,
-        auch wenn es gerade ausfällt (OpenSky springt dann seltener ein, siehe
+        """Abstand zwischen zwei Abrufen. Mit adsb.lol und adsb.fi POLL_INTERVAL,
+        auch wenn beide gerade ausfallen (OpenSky springt dann seltener ein, siehe
         fetch_states). Nur mit SOURCE=opensky gilt dessen Budget."""
         cfg = self.server_cfg
         if cfg.mock or cfg.source == "adsblol":
@@ -347,9 +348,9 @@ class App:
         return self.opensky_interval()
 
     def refresh_period(self) -> int:
-        """Wie oft das Modell tatsächlich neu wird: bei ausgefallenem adsb.lol so
+        """Wie oft das Modell tatsächlich neu wird: fallen adsb.lol und adsb.fi aus, so
         selten, wie OpenSky einspringen darf. Für Vorschau und Stale-Schwellen."""
-        if self.server_cfg.source == "adsblol" and self.adsblol_failing:
+        if self.server_cfg.source == "adsblol" and self.community_failing:
             return self.opensky_interval()
         return self.poll_interval()
 
@@ -367,26 +368,32 @@ class App:
         return interval
 
     async def fetch_states(self, cfgs: list[Config]) -> list[State]:
-        """Die Flugzeuge für diese Panels (cfgs): adsb.lol, wenn gewählt, in einem Umkreis um alle (fetch_circle).
-        Fällt es aus, springt OpenSky ein (eine Box um alle, union_bbox), aber nur so oft, wie dessen Tagesbudget
-        erlaubt; adsb.lol wird weiter bei jedem Abruf probiert, ein kurzer Aussetzer kostet also nur einen Abruf."""
+        """Die Flugzeuge für diese Panels (cfgs): adsb.lol, wenn gewählt, sonst adsb.fi, in einem Umkreis um alle
+        (fetch_circle). Fallen beide aus, springt OpenSky ein (eine Box um alle, union_bbox), aber je Region nur so
+        oft, wie dessen Tagesbudget erlaubt. Beide werden weiter bei jedem Abruf probiert (außer in ihrer Pause nach
+        einem 429), ein kurzer Aussetzer kostet also nichts."""
+        region = cfgs[0].region_key
         if self.server_cfg.source == "adsblol":
-            try:
-                states = await self.adsblol.fetch(*fetch_circle(cfgs))
-                self.active_source = "adsblol"
-                self.adsblol_failing = False
-                return states
-            except Exception as e:
-                self.adsblol_failing = True
-                err = self.adsblol.last_error or "?"
-                if not isinstance(e, Paused):     # die Pause selbst ist kein neuer Fehler
-                    self.issues.source_error("adsblol", err)
-                wait = self.opensky_interval() - (time.time() - self.opensky_last_try)
-                if wait > 0:
-                    raise RuntimeError(f"adsb.lol: {err}, OpenSky erst in {wait:.0f} s") from e
-                log.warning("adsb.lol: %s, nehme OpenSky", err)
-                self.issues.note("fallback", "opensky", reason=err)
-        self.opensky_last_try = time.time()
+            errors = []
+            for src in (self.adsblol, self.adsbfi):
+                try:
+                    states = await src.fetch(*fetch_circle(cfgs))
+                    self.active_source = src.KEY
+                    self.community_failing = False
+                    return states
+                except Exception as e:
+                    err = src.last_error or "?"
+                    errors.append(f"{src.NAME}: {err}")
+                    if not isinstance(e, Paused):     # die Pause selbst ist kein neuer Fehler
+                        self.issues.source_error(src.KEY, err)
+            self.community_failing = True
+            err = ", ".join(errors)
+            wait = self.opensky_interval() - (time.time() - self.opensky_last_try.get(region, 0.0))
+            if wait > 0:
+                raise RuntimeError(f"{err}, OpenSky erst in {wait:.0f} s")
+            log.warning("%s, nehme OpenSky", err)
+            self.issues.note("fallback", "opensky", reason=err)
+        self.opensky_last_try[region] = time.time()
         self.active_source = "opensky"
         return await self.opensky.fetch(union_bbox(cfgs))
 
@@ -704,6 +711,8 @@ class App:
                 "poll_interval_s": self.poll_interval(),
                 "adsblol_last_ok_age_s": round(now - self.adsblol.last_ok) if self.adsblol.last_ok else None,
                 "adsblol_last_error": self.adsblol.last_error,
+                "adsbfi_last_ok_age_s": round(now - self.adsbfi.last_ok) if self.adsbfi.last_ok else None,
+                "adsbfi_last_error": self.adsbfi.last_error,
                 "regions": self._regions_report(now),
             },
             "opensky": None if cfg.mock else {

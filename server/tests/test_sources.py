@@ -10,7 +10,7 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
 from conftest import make_db
-from flightpanel.adsblol import AdsbLol
+from flightpanel.adsblol import AdsbFi, AdsbLol
 from flightpanel.issues import Issues, error_text, without_urls
 from flightpanel.opensky import OpenSky
 
@@ -70,6 +70,33 @@ def test_adsblol_rate_limit_is_not_retried():
     with pytest.raises(RuntimeError, match="429"):
         asyncio.run(lol.fetch(52.4, 13.6, 80))
     assert len(session.timeouts) == 1 and lol.backoff_until > 0
+
+
+def test_adsbfi_speaks_the_same_format_at_most_once_per_second(monkeypatch):
+    """adsb.fi: eigene Adresse, gleiche Antwort; laut Nutzungsregeln höchstens ein Abruf pro Sekunde, auch wenn
+    zwei Regionen direkt nacheinander dran sind."""
+    urls, slept = [], []
+
+    class Fi(Session):
+        def get(self, url, **kw):
+            urls.append(url)
+            return super().get(url, **kw)
+
+    async def sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr("flightpanel.adsblol.asyncio.sleep", sleep)
+    fi = AdsbFi(Fi(Response(200, {"ac": [AC]}), Response(200, {"ac": []})))
+
+    async def run():
+        assert [s.callsign for s in await fi.fetch(52.4, 13.6, 80)] == ["DLH4T"]
+        assert await fi.fetch(48.09, 9.83, 40) == []
+
+    asyncio.run(run())
+    assert urls == ["https://opendata.adsb.fi/api/v3/lat/52.4000/lon/13.6000/dist/44",
+                    "https://opendata.adsb.fi/api/v3/lat/48.0900/lon/9.8300/dist/22"]
+    assert len(slept) == 1 and 0.9 < slept[0] <= 1.1
+    assert "52.4000" not in without_urls(f"Fehler bei {urls[0]}, nochmal")
 
 
 def response_error(url: str) -> aiohttp.ClientResponseError:

@@ -35,7 +35,7 @@ Copy `.env.example` to `.env`; every setting is explained there. Missing or empt
 | `CURFEW_HOURS` | `00:00-05:00` | night flight ban, for the `curfew` card |
 | `METAR` | `1` | weather from aviationweather.gov (fallback NOAA), every 20 min |
 | `MOCK` | `0` (`.env.example`: `1`) | `1` shows fictional flights, no network needed |
-| `SOURCE` | `adsblol` | `adsblol`: adsb.lol, OpenSky as fallback; `opensky`: OpenSky only |
+| `SOURCE` | `adsblol` | `adsblol`: adsb.lol, then adsb.fi (adsb.lol allows 500 requests per day and address), then OpenSky as fallbacks; `opensky`: OpenSky only |
 | `POLL_INTERVAL` | `20` | seconds between fetches (minimum 5) |
 | `ADSBIM`, `TRACK_ORIGIN` | `1`, `1` | routes from adsb.im before adsbdb; origin airport from the OpenSky track when no route is known |
 | `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | empty | OpenSky API client; anonymous gets 400 credits a day, with an account 4000 |
@@ -245,7 +245,7 @@ docker compose up -d --build
 docker compose exec flightpanel python3 -m flightpanel.fetch_logos
 ```
 
-Then check `/health`: `source.active` should be `adsblol`. Give the server a fixed address (a DHCP reservation in your router), otherwise you have to re-enter it in every panel's setup portal after it changes.
+Then check `/health`: `source.active` should be `adsblol` or `adsbfi`. Give the server a fixed address (a DHCP reservation in your router), otherwise you have to re-enter it in every panel's setup portal after it changes.
 
 ---
 

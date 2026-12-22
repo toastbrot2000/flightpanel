@@ -6,7 +6,7 @@
   route_unknown      gezeigter Airline-Flug ohne Route
   source_error       Fehler einer Quelle (adsb.lol, OpenSky, adsbdb, adsb.im, METAR, ISS, TLS-Selbsttest)
   rate_limit         HTTP 429 einer Quelle
-  fallback           adsb.lol aus, OpenSky eingesprungen
+  fallback           adsb.lol und adsb.fi aus, OpenSky eingesprungen
   stale              Bild gedimmt oder leer, weil keine frischen Daten kamen
   esp32_gap          der ESP32 hat länger keinen Frame geholt
   exception          Fehler im Code, mit Datei und Zeile
