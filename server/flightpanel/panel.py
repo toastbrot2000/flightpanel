@@ -34,7 +34,6 @@ if TYPE_CHECKING:
 MAX_FETCH_KM = 250 * 1.852      # adsb.lol liefert höchstens 250 nm um einen Punkt
 REGION_MERGE_KM = 150           # Panels verschiedener Flughäfen teilen sich einen Abruf, wenn er so klein bleibt
 DAY_MIN = 24 * 60
-SETUP_CYCLE_S, SETUP_CODE_S = 60, 40     # vor der Einrichtung: von jeder Minute so lange der QR-Code zur Webseite
 ESP32_GAP_S = 30                # so lange ohne Abruf des Bildes: eine Lücke in /issues (esp32_gap)
 
 
@@ -141,11 +140,6 @@ class Panel:
             return ""
         row = self.app.db.panel_get(self.id)
         return f"https://{server.public_host}/settings" if row and needs_setup(row["settings"]) else ""
-
-    def setup_due(self, now: float) -> bool:
-        """Ist gerade der QR-Code zur Einrichtung dran? Im Wechsel mit der normalen Anzeige: Wer die Einrichtung
-        überspringt, sieht trotzdem Flüge."""
-        return bool(self.setup_url) and now % SETUP_CYCLE_S < SETUP_CODE_S
 
     async def update_passes(self, now: float) -> None:
         """Die Überflüge jedes Satelliten über diesem Fenster (main.App.astro_loop)."""

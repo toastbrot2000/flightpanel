@@ -516,7 +516,7 @@ class Handlers:
         return origin is not None and not self.origin_ok(origin, req)
 
     def _render(self, p: "Panel", layout: str | None = None, card: str | None = None) -> Image.Image:
-        if not layout and not card and p.setup_due(time.time()):
+        if not layout and not card and p.setup_url:       # bis zur Einrichtung nur der QR-Code zur Webseite
             return setup_frame(p.setup_url, p.cfg.width, p.cfg.height)
         r = (Renderer(replace(p.cfg, layout=layout), self.app.logos, idle=p.idle, rotation=p.renderer.rotation)
              if layout else p.renderer)
