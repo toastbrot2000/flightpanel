@@ -1,445 +1,676 @@
-// Einstellungsseite (settings.py, GET /settings): speichert als JSON, zeigt Fehler am Feld, schaltet Karten nach
-// Themen und eicht das Sichtfeld mit den Flugzeugen aus display.json, als Liste
-// und als Kompass. Eine Datei statt eines Skripts in der Seite: Die Content-Security-Policy erlaubt nur Skripte vom
-// Server selbst. Was von außen kommt (Callsigns und Typen aus ADS-B, Fehlertexte mit dem Getippten), kommt nur als
-// textContent auf die Seite, nie als HTML.
+// Die Einstellungen auf der Seite unter / (settings.py): Jede Änderung geht sofort an den Server, einzeln, und lässt
+// sich zurücknehmen. Bild, Flüge und Flugdaten holt preview.js; von dort kommt jedes Modell als Ereignis "model", und
+// "look" sagt ihm, welche Karte es zeigen soll. Eine Datei statt eines Skripts in der Seite: Die
+// Content-Security-Policy erlaubt nur Skripte vom Server selbst. Was von außen kommt (Callsigns aus ADS-B, Fehlertexte
+// mit dem Getippten), kommt nur als textContent auf die Seite, nie als HTML.
 "use strict";
 
 (() => {
-  const form = document.getElementById("settings");
-  const status = document.getElementById("status");
-  const saveButton = form.querySelector(".save");
-  let dirty = false;
-  let saving = false;
+  const $ = (id) => document.getElementById(id);
+  const form = $("settings");
+  const read = (name) => JSON.parse(form.dataset[name]);
+  const state = read("state");                 // NAME -> gespeicherter Wert als Text; was fehlt, steht auf Standard
+  const defaults = read("defaults");
+  const calmValues = read("calm");             // was "Ruhig" stattdessen vorgibt
+  const KEEP = new Set(["VIEW_FROM", "VIEW_TO"]);      // immer ausdrücklich: Ohne sie gälte das Panel als neu
+  const decimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
+  const WINDS = ["Norden", "Nordosten", "Osten", "Südosten", "Süden", "Südwesten", "Westen", "Nordwesten"];
+  const wind = (deg) => WINDS[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+  const finite = (v) => typeof v === "number" && Number.isFinite(v);
+  let model = null;                            // das letzte Modell; null: Server nicht erreichbar
+  let started = false;                         // schon eine Antwort (oder ein Fehler) da
+
+  // ---------------------------------------------------------------------------------------------- Werte --
+  function fallback(key) {
+    if (key !== "CALM" && state.CALM === "1" && key in calmValues) return calmValues[key];
+    return key in defaults ? defaults[key] : "1";      // Karten stehen nicht in defaults: ohne Angabe an
+  }
+  const value = (key) => (key in state ? state[key] : fallback(key));
+  const amount = (key) => Number(value(key));
+  const same = (a, b) => a === b || (a !== "" && b !== "" && Number(a) === Number(b));
+
+  // Wie ein Wert gespeichert wird: Standard ist null
+  function stored(key, v) {
+    if (v === null || v === "") return null;
+    return !KEEP.has(key) && same(String(v), fallback(key)) ? null : String(v);
+  }
+
+  function put(changes) {
+    for (const [key, v] of Object.entries(changes)) {
+      if (v === null) delete state[key];
+      else state[key] = v;
+    }
+  }
 
   // ------------------------------------------------------------------------------------------ Speichern --
-  function say(text, tone) {
-    status.textContent = text;
-    status.className = tone ? "status " + tone : "status";
+  const toast = $("toast");
+  const undoButton = $("undo");
+  let toastTimer = 0;
+  let undo = null;
+  let queue = Promise.resolve();               // eins nach dem anderen, in der Reihenfolge des Antippens
+
+  function say(text, before) {
+    $("toast-text").textContent = text;
+    undo = before || null;
+    undoButton.hidden = !undo;
+    toast.classList.toggle("bad", before === undefined);
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      if (toast.contains(document.activeElement)) return;
+      toast.hidden = true;
+    }, undo ? 7000 : 5000);
   }
 
-  function changed() {
-    dirty = true;
-    say("Noch nicht gespeichert.", "dirty");
-  }
+  undoButton.addEventListener("click", () => {
+    const before = undo;
+    toast.hidden = true;
+    if (before) commit(before, "Zurückgenommen", true);
+  });
 
-  // Das Bedienelement einer Zeile, das man sehen und antippen kann (nicht das versteckte Feld dahinter)
-  function visibleControl(row) {
-    return row.querySelector("input:not([type=hidden]), select, textarea");
-  }
-
-  function clearError(row) {
-    row.classList.remove("invalid");
-    const error = row.querySelector(".error");
-    if (error) {
-      error.hidden = true;
-      error.textContent = "";
+  async function send(changes) {
+    let response;
+    try {
+      response = await fetch(form.action, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ settings: changes }),
+      });
+    } catch (e) {
+      return { error: "Keine Verbindung zum Server, nichts gespeichert." };
     }
-    const control = visibleControl(row);
-    if (control) control.removeAttribute("aria-invalid");
+    let answer = {};
+    try {
+      answer = await response.json();
+    } catch (e) {
+      // keine JSON-Antwort, etwa ein Fehler unterwegs: unten der Status
+    }
+    if (response.ok && answer.ok === true) return {};
+    return { key: answer.key, error: typeof answer.error === "string" ? answer.error
+      : "Nicht gespeichert (HTTP " + response.status + ")." };
   }
 
-  function showError(key, message) {
-    const row = typeof key === "string" ? document.getElementById("row-" + key) : null;
-    const error = row && row.querySelector(".error");
-    if (!error) {
-      say(message, "bad");
+  // Die Seite zeigt die Änderung sofort und nimmt sie zurück, wenn der Server sie ablehnt.
+  function commit(wanted, text, isUndo) {
+    const changes = {};
+    const before = {};
+    for (const [key, v] of Object.entries(wanted)) {
+      const next = isUndo ? v : stored(key, v);
+      const now = key in state ? state[key] : null;
+      if (next === now) continue;
+      changes[key] = next;
+      before[key] = now;
+    }
+    if (!Object.keys(changes).length) {
+      draw();
       return;
     }
-    for (let box = row.closest("details"); box; box = box.parentElement.closest("details")) box.open = true;
-    error.textContent = friendly(message);
-    error.hidden = false;
-    row.classList.add("invalid");
-    const control = visibleControl(row);
-    if (control) {
-      control.setAttribute("aria-invalid", "true");
-      control.focus({ preventScroll: true });
-    }
-    row.scrollIntoView({ block: "center" });      // sofort: ein sanftes Scrollen bricht die Liste beim Eichen ab
-    say("Nicht gespeichert, ein Feld passt nicht.", "bad");
+    put(changes);
+    draw();
+    queue = queue.then(() => send(changes)).then((answer) => {
+      if (!answer.error) {
+        say(text, isUndo ? null : before);
+        return;
+      }
+      for (const [key, v] of Object.entries(changes)) {      // inzwischen erneut geändert: das Neuere gilt
+        if ((key in state ? state[key] : null) === v) put({ [key]: before[key] });
+      }
+      const row = typeof answer.key === "string" && answer.key in changes ? $("row-" + answer.key) : null;
+      if (row && row.querySelector(".error")) showError(row, friendly(answer.error));
+      else say(friendly(answer.error));
+      draw();
+    });
   }
 
-  // Am Feld ohne den Namen und das Getippte davor, die stehen ja daneben: "HOME_LAT='95': erlaubt: -90 bis 90"
-  // wird "Erlaubt: -90 bis 90."
+  // Ohne den Namen und das Getippte davor: "HOME_ALT_M='x': erlaubt: 0 bis 5000" wird "Erlaubt: 0 bis 5000."
   function friendly(message) {
     const text = message.replace(/^[A-Z][A-Z0-9_]*='(?:[^']|'(?!:))*':\s*/, "").trim();
     if (!text) return message;
     return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? "" : ".");
   }
 
-  function flash(row) {
-    if (!row) return;
-    row.classList.remove("took");
-    void row.offsetWidth;                       // die Animation neu starten
-    row.classList.add("took");
+  const control = (row) => row.querySelector("input:not([type=hidden])");
+
+  function showError(row, text) {
+    const error = row.querySelector(".error");
+    error.textContent = text;
+    error.hidden = false;
+    row.classList.add("invalid");
+    control(row).setAttribute("aria-invalid", "true");
+    say("Nicht gespeichert, ein Wert passt nicht.");
   }
 
-  function setField(key, value) {
-    const control = document.getElementById("f-" + key);
-    if (!control) return;
-    control.value = value;
-    const row = document.getElementById("row-" + key);
-    if (row) {
-      clearError(row);
-      flash(row);
-    }
-    changed();
-    drawCompass();
+  function clearError(row) {
+    if (!row || !row.classList.contains("invalid")) return;
+    row.classList.remove("invalid");
+    row.querySelector(".error").hidden = true;
+    control(row).removeAttribute("aria-invalid");
   }
 
-  // Alle Felder: leer heißt Standard (null). Wer data-default trägt (Schalter, Regler, Uhrzeiten, Aufteilung,
-  // Infoseiten), zeigt den Standard als Wert; steht er noch da, geht auch null.
-  function collect() {
-    const settings = {};
-    for (const control of form.querySelectorAll("[data-key]")) {
-      const key = control.dataset.key;
-      const fallback = control.dataset.default;
-      let value = control.type === "checkbox" ? (control.checked ? "1" : "0") : control.value.trim();
-      if (value === "" || (fallback !== undefined && value === fallback)) value = null;
-      settings[key] = value;
-    }
-    return settings;
-  }
+  form.addEventListener("submit", (event) => event.preventDefault());
 
-  async function save(event) {
-    event.preventDefault();
-    if (saving) return;
-    saving = true;
-    for (const row of form.querySelectorAll(".invalid")) clearError(row);
-    saveButton.disabled = true;
-    saveButton.textContent = "Speichere …";
-    say("Speichere …", "busy");
-    try {
-      const response = await fetch(form.action, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings: collect() }),
-      });
-      let answer = {};
-      try {
-        answer = await response.json();
-      } catch (e) {
-        // keine JSON-Antwort, etwa ein Fehler unterwegs: unten der Status
-      }
-      if (response.ok && answer.ok === true) {
-        dirty = false;
-        say("Gespeichert. Das Panel zeigt es gleich.", "good");
-      } else {
-        showError(answer.key, typeof answer.error === "string" ? answer.error
-          : "Nicht gespeichert (HTTP " + response.status + ").");
-      }
-    } catch (e) {
-      say("Keine Verbindung zum Server, nichts gespeichert.", "bad");
-    } finally {
-      saving = false;
-      saveButton.disabled = false;
-      saveButton.textContent = "Speichern";
-    }
-  }
-
-  form.addEventListener("submit", save);
-  for (const type of ["input", "change"]) {
-    form.addEventListener(type, (event) => {
-      const control = event.target;
-      const row = control.closest && control.closest(".field");
-      if (!row) return;
-      if (row.classList.contains("invalid")) clearError(row);
-      changed();
-    });
-  }
-  window.addEventListener("beforeunload", (event) => {
-    if (!dirty) return;
-    event.preventDefault();
-    event.returnValue = "";
+  // ------------------------------------------------------------------------------------ Das Panel oben --
+  const items = [...form.querySelectorAll("[data-cards]")].map((toggle) => {
+    const id = toggle.id.slice(3);
+    return { id, toggle, keys: toggle.dataset.cards.split(" "), about: toggle.dataset.about,
+      name: $("name-" + id).textContent, note: $("note-" + id), look: form.querySelector('[data-look="' + id + '"]') };
   });
+  const LOOK_MS = 6000;                        // Einträge mit mehreren Karten zeigen sie in der Vorschau reihum
+  let looking = null;
+  let lookTimer = 0;
 
-  // ------------------------------------------------------------------- Zusammengesetzte Bedienelemente --
-  // Sie schreiben ihren Wert in das versteckte Feld mit data-key, das collect() liest.
-  const hiddenFor = (box) => document.getElementById("f-" + box.dataset.for);
+  const cardOn = (key) => state[key] !== "0";
+  const itemOn = (item) => item.keys.some(cardOn);
 
-  for (const box of form.querySelectorAll(".layouts")) {
-    box.addEventListener("change", (event) => {
-      if (event.target.type === "radio") hiddenFor(box).value = event.target.value;
-    });
-  }
-
-  for (const box of form.querySelectorAll(".check-chips")) {
-    box.addEventListener("change", () => {
-      const picked = [...box.querySelectorAll("input:checked")].map((input) => input.value);
-      hiddenFor(box).value = picked.join(",");
-    });
-  }
-
-  // Uhrzeiten; bei der Ruhezeit mit Schalter, aus ist ein leeres Fenster (00:00-00:00)
-  function composeTimes(box) {
-    const [from, to] = [...box.querySelectorAll("input[type=time]")].map((input) => input.value);
-    hiddenFor(box).value = from && to ? from + "-" + to : "";
-  }
-  for (const box of form.querySelectorAll(".times")) {
-    box.addEventListener("change", () => composeTimes(box));
-  }
-  for (const toggle of form.querySelectorAll(".times-on")) {
-    const box = form.querySelector('.times[data-for="' + toggle.dataset.for + '"]');
-    toggle.addEventListener("change", () => {
-      box.hidden = !toggle.checked;
-      if (toggle.checked) composeTimes(box);
-      else hiddenFor(box).value = "00:00-00:00";
-    });
-  }
-
-  // Regler: Anzeige in Prozent des Maximums
-  for (const range of form.querySelectorAll("input[type=range]")) {
-    const out = document.getElementById("out-" + range.dataset.key);
+  function look(item) {
+    clearInterval(lookTimer);
+    looking = item;
+    let turn = 0;
     const show = () => {
-      const share = Number(range.value) / Number(range.max || 1);
-      out.textContent = Math.round(share * 100) + " %";
-      range.setAttribute("aria-valuetext", out.textContent);
+      const card = item ? item.keys[turn % item.keys.length].slice(5).toLowerCase() : null;
+      document.dispatchEvent(new CustomEvent("look", { detail: card }));
+      turn += 1;
     };
-    range.addEventListener("input", show);
     show();
+    if (item && item.keys.length > 1) lookTimer = setInterval(show, LOOK_MS);
+    drawItems();
+    drawCaption();
   }
 
-  // Themen: ein Schalter für mehrere Karten. Gespeichert werden nur die Karten; ist ein Teil an, steht der Schalter
-  // auf an und sagt es dazu.
-  const themes = [...form.querySelectorAll("[data-cards]")].map((toggle) => ({
-    toggle,
-    about: document.getElementById(toggle.getAttribute("aria-describedby")),
-    text: document.getElementById(toggle.getAttribute("aria-describedby")).textContent,
-    cards: toggle.dataset.cards.split(" ").map((key) => document.getElementById("f-" + key)),
+  function flip(item, on) {
+    if (on) look(item);
+    else if (looking === item) look(null);
+    commit(Object.fromEntries(item.keys.map((key) => [key, on ? null : "0"])),
+      item.name + (on ? " eingeschaltet" : " ausgeschaltet"));
+  }
+
+  for (const item of items) {
+    item.toggle.addEventListener("change", () => flip(item, item.toggle.checked));
+    item.look.addEventListener("click", () => look(looking === item ? null : item));
+  }
+
+  const groups = [...form.querySelectorAll("[data-group]")].map((button) => ({
+    button,
+    name: $("g-" + button.dataset.group).textContent,
+    items: items.filter((item) => $("rows-" + button.dataset.group).contains(item.toggle)),
   }));
-  function showThemes() {
-    for (const theme of themes) {
-      const on = theme.cards.filter((card) => card.checked).length;
-      theme.toggle.checked = on > 0;
-      theme.about.textContent = on && on < theme.cards.length
-        ? on + " von " + theme.cards.length + " Karten an." : theme.text;
+  for (const group of groups) {
+    group.button.addEventListener("click", () => {
+      const off = group.items.some(itemOn);
+      if (off && group.items.includes(looking)) look(null);
+      commit(Object.fromEntries(group.items.flatMap((item) => item.keys).map((key) => [key, off ? "0" : null])),
+        group.name + (off ? " ausgeschaltet" : " eingeschaltet"));
+    });
+  }
+
+  function flightTitle(id) {
+    const f = (Array.isArray(model.flights) ? model.flights : []).find((x) => x && x.icao24 === id);
+    if (!f) return "Ein Flug";
+    const who = f.airline || f.label || f.callsign || "Ein Flug";
+    if (f.status === "ARR" && f.origin) return who + " aus " + f.origin;
+    if (f.status === "DEP" && f.dest) return who + " nach " + f.dest;
+    return who;
+  }
+
+  // Was oben steht: [Name, Satz, Eintrag mit Schalter]
+  function caption() {
+    if (looking) return [looking.name + " · Vorschau, nur hier", looking.about, looking];
+    if (!started) return ["Lade …", "", null];
+    if (!model) return ["Server nicht erreichbar", "Das Bild ist das letzte, das ankam.", null];
+    const showing = model.showing;
+    if (!showing) return ["Läuft gerade", "", null];          // nach einer Änderung, bis zum nächsten Bild
+    if (showing.setup) return ["Noch nicht eingerichtet", "Das Panel wartet auf Standort und Blickrichtung.", null];
+    if (model.quiet) return ["Das Panel ist dunkel", "Nachts aus bis " + value("QUIET_HOURS").split("-")[1] + " Uhr.", null];
+    const stale = model.stale ? "Gerade keine frischen Flugdaten." : "";
+    if (showing.card) {
+      const item = items.find((x) => x.keys.includes("CARD_" + showing.card.toUpperCase()));
+      return item ? [item.name + " · läuft gerade", stale || item.about, item] : ["Läuft gerade", stale, null];
+    }
+    if (showing.flight) {
+      return [flightTitle(showing.flight) + " · läuft gerade", stale || "Flüge kommen immer zuerst.", null];
+    }
+    return ["Das Panel ist dunkel", stale || "Es gibt gerade nichts zu zeigen.", null];
+  }
+
+  let captioned = null;
+  function drawCaption() {
+    const [name, about, item] = caption();
+    if ($("cap-name").textContent !== name) $("cap-name").textContent = name;
+    if ($("cap-about").textContent !== about) $("cap-about").textContent = about;
+    $("cap-back").hidden = !looking;
+    $("cap-label").hidden = !item;
+    captioned = item;
+    if (item) {
+      $("cap-on").checked = itemOn(item);
+      $("cap-on").setAttribute("aria-label", item.name + " auf dem Panel zeigen");
     }
   }
-  for (const theme of themes) {
-    theme.toggle.addEventListener("change", () => {
-      for (const card of theme.cards) card.checked = theme.toggle.checked;
-      showThemes();
-    });
-    for (const card of theme.cards) card.addEventListener("change", showThemes);
+  $("cap-on").addEventListener("change", (event) => {
+    if (captioned) flip(captioned, event.target.checked);
+  });
+  $("cap-back").addEventListener("click", () => look(null));
+
+  function drawItems() {
+    for (const item of items) {
+      const on = item.keys.filter(cardOn).length;
+      item.toggle.checked = on > 0;
+      item.look.setAttribute("aria-pressed", String(looking === item));
+      item.note.textContent = looking === item ? "Vorschau läuft oben"
+        : on && on < item.keys.length ? on + " von " + item.keys.length + " Bildern an" : "";
+    }
+    for (const group of groups) group.button.textContent = group.items.some(itemOn) ? "Alle aus" : "Alle an";
   }
-  showThemes();
 
-  // -------------------------------------------------------------------------------------------- Eichen --
-  const calib = document.getElementById("calib");
-  const planes = document.getElementById("planes");
-  const planesNote = document.getElementById("planes-note");
-  const calibNote = document.getElementById("calib-note");
-  const compass = document.getElementById("compass");
-  const viewText = document.getElementById("view-text");
-  const MAX_PLANES = 8;
-  const REFRESH_MS = 5000;
-  const HOLD_MS = 4000;                        // nach dem Antippen: die Liste steht still, nichts verrutscht
-  const decimal = new Intl.NumberFormat("de-DE", { maximumFractionDigits: 1 });
-  const WINDS = ["N", "NNO", "NO", "ONO", "O", "OSO", "SO", "SSO", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
-  const VIEW = { now: ["im Sichtfeld", "view now"], soon: ["gleich im Sichtfeld", "view soon"] };
-  const ACTIONS = [                            // Feld, Wert, Knopf, was es ist
-    ["VIEW_FROM", "az", "Links", "Linker Rand des Sichtfelds"],
-    ["VIEW_TO", "az", "Rechts", "Rechter Rand des Sichtfelds"],
-    ["VIEW_MIN_ELEV", "elev", "Höhe", "Mindesthöhe"],
-  ];
-  let holdUntil = 0;
-  let inView = true;
-  let lastPlanes = [];
+  // ------------------------------------------------------------------------------ Fenster und Flugzeuge --
+  const SVG = "http://www.w3.org/2000/svg";
+  const RIM = 140;                             // Radius des Kompasses in seinen Einheiten
+  const compass = $("compass");
+  const reach = $("f-RADIUS_KM");
+  const HIGH = 20000;                          // "Auch hohe Überflüge": höher fliegt keine Airline
+  let view = null;                             // {from, to} beim Ziehen, noch nicht gespeichert
+  let picked = null;                           // icao24 des angetippten Flugzeugs
+  let lastView = [120, 240];                   // wohin es von "Rundum" zurückgeht
 
-  const finite = (v) => typeof v === "number" && Number.isFinite(v);
-
-  function node(tag, className, text) {
-    const element = document.createElement(tag);
-    if (className) element.className = className;
+  function svg(tag, attributes, text) {
+    const element = document.createElementNS(SVG, tag);
+    for (const [name, v] of Object.entries(attributes)) element.setAttribute(name, String(v));
     if (text !== undefined) element.textContent = text;
     return element;
   }
 
-  function note(text) {
-    if (planesNote.textContent !== text) planesNote.textContent = text;
+  const edges = () => view || { from: amount("VIEW_FROM"), to: amount("VIEW_TO") };
+  function span() {                            // wie Config.view_span
+    const { from, to } = edges();
+    return to - from >= 360 ? 360 : (((to - from) % 360) + 360) % 360 || 360;
   }
+  const around = () => (model && Array.isArray(model.around) ? model.around : [])
+    .filter((p) => p && finite(p.az) && finite(p.elev) && finite(p.dist_km));
+  const only = () => value("VIEW_ONLY") === "1";
+  const far = () => (reachHeld !== null ? reachHeld
+    : only() ? Math.min(amount("RADIUS_KM"), amount("VIEW_MAX_KM")) : amount("RADIUS_KM"));
+  let reachHeld = null;                        // der Regler, solange man ihn zieht
 
-  // Ein Feld als Zahl: was drinsteht, sonst der Standard aus dem Platzhalter
-  function number(key) {
-    const control = document.getElementById("f-" + key);
-    if (!control) return NaN;
-    const text = control.value.trim() || control.placeholder || "";
-    return Number(text);
-  }
-
-  function plane(p) {
-    const az = Math.round(p.az) % 360;
-    const elev = Math.round(p.elev * 10) / 10;
-    const head = node("div", "plane-head");
-    head.append(node("span", "cs", String(p.callsign || p.icao24 || "?")));
-    if (p.type) head.append(node("span", "type", String(p.type)));
-    const view = VIEW[p.in_view];
-    head.append(node("span", view ? view[1] : "view", view ? view[0] : "außerhalb"));
-    const data = node("div", "plane-data");     // umbrochen wird nur zwischen den Angaben, nie vor "km"
-    const facts = ["Richtung " + az + "° " + WINDS[Math.round(az / 22.5) % 16],
-      "Höhenwinkel " + decimal.format(elev) + "°", decimal.format(p.dist_km) + " km"];
-    facts.forEach((text, i) => {
-      if (i) data.append(" · ");
-      data.append(node("span", "fact", text));
-    });
-    const actions = node("div", "plane-actions");
-    for (const [key, what, label, name] of ACTIONS) {
-      const button = node("button", "", label);
-      button.type = "button";
-      button.dataset.set = key;              // kein data-key: das wäre ein Feld des Formulars
-      button.dataset.value = String(what === "az" ? az : elev);
-      button.dataset.name = name;
-      button.setAttribute("aria-label", name + " übernehmen: " + button.dataset.value + "°");
-      actions.append(button);
+  // Warum ein Flugzeug nicht aufs Panel kommt; "" heißt: Es passt.
+  function reason(p) {
+    if (p.other && value("SHOW_OTHER") !== "1") return "Fehlt: Privatflieger und Hubschrauber sind aus.";
+    if (finite(p.alt_m) && p.alt_m > amount("MAX_ALT_M")) {
+      return "Fehlt: Fliegt höher als " + decimal.format(amount("MAX_ALT_M")) + " m."
+        + (amount("MAX_ALT_M") <= Number(defaults.MAX_ALT_M) ? " Hohe Überflüge sind aus." : "");
     }
-    const item = node("li", "plane");
-    item.append(head, data, actions);
-    return item;
+    if (p.dist_km > far()) return "Fehlt: Weiter weg als " + decimal.format(far()) + " km.";
+    if (only()) {
+      if ((((p.az - edges().from) % 360) + 360) % 360 > span()) return "Fehlt: Außerhalb deines Fensters.";
+      if (p.elev < amount("VIEW_MIN_ELEV")) return "Fehlt: Steht zu tief, hinter dem, was im Weg ist.";
+      if (p.elev > amount("VIEW_MAX_ELEV")) return "Fehlt: Steht zu hoch über dem Fenster.";
+    }
+    return "";
   }
 
-  function show(nearby) {
-    const usable = nearby.filter((p) => p && finite(p.az) && finite(p.elev) && finite(p.dist_km))
-      .sort((a, b) => a.dist_km - b.dist_km);
-    lastPlanes = usable;
-    const shown = usable.slice(0, MAX_PLANES);
-    planes.replaceChildren(...shown.map(plane));
-    if (!usable.length) note("Gerade kein Flugzeug in der Nähe. Die Liste füllt sich von selbst.");
-    else if (usable.length > shown.length) note("Die " + shown.length + " nächsten von " + usable.length
-      + " Flugzeugen, alle 5 s neu.");
-    else note("Alle 5 s neu.");
+  function drawCompass() {
+    const planes = around();
+    const top = Math.max(80, far());
+    const px = (km) => RIM * Math.sqrt(Math.min(km, top) / top);     // nahe Flugzeuge brauchen mehr Platz
+    const at = (deg, r) => {
+      const rad = ((deg - 90) * Math.PI) / 180;
+      return [(Math.cos(rad) * r).toFixed(1), (Math.sin(rad) * r).toFixed(1)];
+    };
+    const { from, to } = edges();
+    const wide = span();
+    const r = px(far());
+    const focus = compass.contains(document.activeElement) ? document.activeElement.dataset.id : null;
+    const parts = [20, 50, top].map((km) => svg("circle", { class: "ring", r: px(km).toFixed(1) }));
+    parts.push(svg("circle", { class: "reach", r: r.toFixed(1) }));
+    if (wide >= 360) {
+      parts.push(svg("circle", { class: "sector", r: r.toFixed(1) }));
+    } else {
+      parts.push(svg("path", { class: "sector", d: "M0 0L" + at(from, r).join(" ") + "A" + r.toFixed(1) + " "
+        + r.toFixed(1) + " 0 " + (wide > 180 ? 1 : 0) + " 1 " + at(to, r).join(" ") + "Z" }));
+    }
+    for (const [label, deg] of [["N", 0], ["O", 90], ["S", 180], ["W", 270]]) {
+      const [x, y] = at(deg, 158);
+      parts.push(svg("text", { x, y, "aria-hidden": "true" }, label));
+    }
+    for (const p of planes) {
+      const missing = reason(p);
+      const dot = svg("g", { class: "dot" + (missing ? "" : " on") + (picked === p.icao24 ? " sel" : ""),
+        transform: "translate(" + at(p.az, px(p.dist_km)).join(" ") + ")", tabindex: 0, role: "button",
+        "aria-pressed": picked === p.icao24, "data-id": "p-" + p.icao24,
+        "aria-label": p.callsign + ", " + wind(p.az) + ", " + decimal.format(p.dist_km) + " km"
+          + (missing ? "" : ", passt") });
+      dot.append(svg("circle", { class: "hit", r: 15 }), svg("circle", { class: "pt", r: missing ? 4.5 : 6 }));
+      parts.push(dot);
+    }
+    if (wide < 360) {
+      for (const [side, deg, label] of [["from", from, "Linker Rand"], ["to", to, "Rechter Rand"]]) {
+        const handle = svg("g", { class: "handle", transform: "translate(" + at(deg, RIM).join(" ") + ")", tabindex: 0,
+          role: "slider", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 360, "aria-valuenow": deg,
+          "aria-valuetext": wind(deg) + ", " + decimal.format(deg) + "°", "data-id": "h-" + side });
+        handle.append(svg("circle", { class: "hit", r: 24 }), svg("circle", { class: "knob", r: 9 }));
+        parts.push(handle);
+      }
+    }
+    parts.push(svg("circle", { class: "home", r: 4 }));
+    compass.replaceChildren(...parts);
+    if (focus) {
+      const again = [...compass.querySelectorAll("[data-id]")].find((x) => x.dataset.id === focus);
+      if (again) again.focus({ preventScroll: true });
+    }
+
+    const fits = planes.filter((p) => !reason(p)).length;
+    $("count").textContent = !planes.length ? "Gerade ist kein Flugzeug in der Nähe."
+      : fits + " von " + planes.length + (planes.length === 1 ? " Flugzeug passt" : " Flugzeugen passen");
+    $("view-text").textContent = wide >= 360 ? "Blick rundum" : "Blick von " + wind(from) + " bis " + wind(to);
+    $("drag-hint").hidden = wide >= 360;
+    $("round").textContent = wide >= 360 ? "Nicht rundum" : "Rundum";
+    drawWhy(planes);
+  }
+
+  function drawWhy(planes) {
+    const p = planes.find((x) => x.icao24 === picked);
+    $("why-edges").hidden = !p;
+    if (!p) {
+      $("why-plane").textContent = "";
+      $("why-text").textContent = planes.length
+        ? "Tippe ein Flugzeug an, dann steht hier, ob es aufs Panel kommt und warum nicht." : "";
+      $("why").hidden = !planes.length;
+      return;
+    }
+    $("why").hidden = false;
+    $("why-plane").textContent = p.callsign + ", " + wind(p.az) + ", " + decimal.format(p.dist_km) + " km weg"
+      + (finite(p.alt_m) ? ", " + decimal.format(p.alt_m) + " m hoch" : "");
+    const missing = reason(p);
+    const shown = (model.flights || []).some((f) => f && f.icao24 === p.icao24);
+    $("why-text").textContent = missing || (shown ? "Ist gerade auf dem Panel dabei."
+      : "Passt. Das Panel zeigt höchstens " + value("MAX_FLIGHTS") + " Flüge im Wechsel, andere kommen gerade zuerst.");
+  }
+
+  function pointed(event) {                    // die Richtung unter dem Finger, in 5-Grad-Schritten
+    const box = compass.getBoundingClientRect();
+    const deg = (Math.atan2(event.clientX - box.left - box.width / 2,
+      -(event.clientY - box.top - box.height / 2)) * 180) / Math.PI;
+    return (Math.round(deg / 5) * 5 + 360) % 360;
+  }
+
+  const target = (event, prefix) => {
+    const element = event.target.closest("[data-id]");
+    return element && element.dataset.id.startsWith(prefix) ? element.dataset.id.slice(prefix.length) : null;
+  };
+
+  function saveView(from, to, text) {
+    commit({ VIEW_FROM: from, VIEW_TO: to }, text);
+  }
+
+  let drag = null;
+  compass.addEventListener("pointerdown", (event) => {
+    const side = target(event, "h-");
+    if (!side) return;
+    drag = side;
+    view = edges();
+    compass.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  });
+  compass.addEventListener("pointermove", (event) => {
+    if (!drag) return;
+    const deg = pointed(event);
+    const other = view[drag === "from" ? "to" : "from"];
+    if (deg === view[drag] || deg === other % 360) return;
+    view = { ...view, [drag]: deg };
+    drawCompass();
+  });
+  compass.addEventListener("pointerup", () => {
+    if (!drag) return;
+    const { from, to } = view;
+    drag = null;
+    view = null;
+    saveView(from, to, "Blickrichtung gespeichert");
+  });
+  compass.addEventListener("pointercancel", () => {
+    drag = null;
+    view = null;
+    drawCompass();
+  });
+  function pick(id) {
+    picked = picked === id ? null : id;
+    drawCompass();
+  }
+  compass.addEventListener("click", (event) => {
+    const id = target(event, "p-");
+    if (id) pick(id);
+  });
+  compass.addEventListener("keydown", (event) => {
+    const id = target(event, "p-");
+    if (id && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      pick(id);
+    }
+    const side = target(event, "h-");
+    const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[event.key];
+    if (!side || !step) return;
+    event.preventDefault();
+    const next = { ...edges() };
+    next[side] = (next[side] + step + 360) % 360;
+    if (next.from !== next.to % 360) saveView(next.from, next.to, "Blickrichtung gespeichert");
+  });
+  $("why-edges").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-edge]");
+    const p = around().find((x) => x.icao24 === picked);
+    if (!button || !p) return;
+    const left = button.dataset.edge === "VIEW_FROM";
+    let { from, to } = edges();
+    if (span() >= 360) [from, to] = left ? [p.az, (p.az + 120) % 360] : [(p.az + 240) % 360, p.az];   // erster Rand
+    else if (left) from = p.az;
+    else to = p.az;
+    if (from !== to % 360) saveView(from, to, (left ? "Linker" : "Rechter") + " Rand gespeichert");
+  });
+  $("round").addEventListener("click", () => {
+    if (span() >= 360) {
+      saveView(lastView[0], lastView[1], "Blickrichtung gespeichert");
+    } else {
+      lastView = [edges().from, edges().to];
+      saveView(0, 360, "Blick rundum gespeichert");
+    }
+  });
+
+  for (const radio of $("which").querySelectorAll("input")) {
+    radio.addEventListener("change", () => commit({ VIEW_ONLY: radio.value }, "Auswahl gespeichert"));
+  }
+  for (const radio of $("in-the-way").querySelectorAll("input")) {
+    radio.addEventListener("change", () => commit({ VIEW_MIN_ELEV: radio.value }, "Was im Weg steht, ist gespeichert"));
+  }
+  $("high").addEventListener("change", (event) => {
+    commit({ MAX_ALT_M: event.target.checked ? HIGH : null },
+      "Hohe Überflüge " + (event.target.checked ? "eingeschaltet" : "ausgeschaltet"));
+  });
+  reach.addEventListener("input", () => {
+    reachHeld = Number(reach.value);
+    drawReach();
+    drawCompass();
+  });
+  // Eine Entfernung: Eine früher eigens gesetzte Sichtweite fällt mit der ersten Änderung weg.
+  reach.addEventListener("change", () => {
+    const km = reach.value;
+    reachHeld = null;
+    commit({ RADIUS_KM: km, VIEW_MAX_KM: null }, "Bis " + km + " km gespeichert");
+  });
+
+  function drawReach() {
+    const text = "bis " + decimal.format(far()) + " km";
+    $("out-RADIUS_KM").textContent = text;
+    reach.setAttribute("aria-valuetext", text);
+    $("hint-RADIUS_KM").textContent = "Tageszahlen, seltene Flugzeuge und Notfälle zählen von selbst bis "
+      + decimal.format(Math.max(Number(reach.dataset.scan), far())) + " km.";
+  }
+
+  function drawWindow() {
+    $("f-VIEW_ONLY").value = value("VIEW_ONLY");
+    for (const radio of $("which").querySelectorAll("input")) radio.checked = radio.value === value("VIEW_ONLY");
+    $("which-text").textContent = only() ? "Nur Flugzeuge, die du gerade aus dem Fenster sehen kannst."
+      : "Auch Flugzeuge, die hinter dem Haus vorbeifliegen. Was du sehen kannst, kommt zuerst.";
+    let known = false;
+    for (const radio of $("in-the-way").querySelectorAll("input")) {
+      radio.checked = Number(radio.value) === amount("VIEW_MIN_ELEV");
+      known = known || radio.checked;
+    }
+    $("way-text").textContent = known ? "" : "Genau eingestellt: ab " + decimal.format(amount("VIEW_MIN_ELEV"))
+      + "° über dem Horizont.";
+    $("high").checked = amount("MAX_ALT_M") > Number(defaults.MAX_ALT_M);
+    if (reachHeld === null) reach.value = String(far());
+    drawReach();
     drawCompass();
   }
 
-  async function refresh() {
-    if (document.hidden || !inView || Date.now() < holdUntil) return;
-    try {
-      const response = await fetch("display.json", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const model = await response.json();
-      if (Date.now() < holdUntil) return;    // inzwischen angetippt
-      show(Array.isArray(model.nearby) ? model.nearby : []);
-    } catch (e) {
-      note("Flugzeuge gerade nicht abrufbar, neuer Versuch in 5 s.");
-    }
-  }
-
-  // Das Sichtfeld in Worten, unter dem Kompass
-  function describeView(from, to) {
-    const wind = (deg) => WINDS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
-    if (!Number.isFinite(from) || !Number.isFinite(to)) return "";
-    if (Math.abs(to - from) >= 360) return "Blick rundum";
-    return "Blick von " + wind(from) + " bis " + wind(to) + " (" + Math.round(from) + "° bis " + Math.round(to) + "°)";
-  }
-
-  // Kompass von oben, Norden oben: das Sichtfeld als Fächer, die Flugzeuge als Punkte nach Richtung und Entfernung
-  function drawCompass() {
-    if (!compass || !compass.getContext) return;
-    const css = getComputedStyle(document.documentElement);
-    const color = (name) => css.getPropertyValue(name).trim();
-    const ratio = window.devicePixelRatio || 1;
-    const size = compass.clientWidth || 280;
-    if (compass.width !== Math.round(size * ratio)) {
-      compass.width = compass.height = Math.round(size * ratio);
-    }
-    const ctx = compass.getContext("2d");
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, size, size);
-    const c = size / 2;
-    const r = c - 22;
-    // Maßstab: das fernste Flugzeug am Rand; ohne Flugzeuge der Umkreis
-    const farthest = Math.max(0, ...lastPlanes.map((p) => p.dist_km));
-    const range = Math.ceil(Math.max(5, farthest ? farthest * 1.1 : number("RADIUS_KM") || 40));
-    const rad = (deg) => ((deg - 90) * Math.PI) / 180;
-
-    // Ringe
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = color("--line");
-    for (const k of [1 / 3, 2 / 3, 1]) {
-      ctx.beginPath();
-      ctx.arc(c, c, r * k, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Sichtfeld
-    let from = number("VIEW_FROM");
-    let to = number("VIEW_TO");
-    viewText.textContent = describeView(from, to);
-    if (Number.isFinite(from) && Number.isFinite(to)) {
-      const all = Math.abs(to - from) >= 360 || (from === 0 && to === 360);
-      const reach = Math.min(1, (Number.isFinite(number("VIEW_MAX_KM")) ? number("VIEW_MAX_KM") : range) / range);
-      ctx.fillStyle = color("--accent-soft");
-      ctx.strokeStyle = color("--accent-line");
-      ctx.beginPath();
-      if (all) {
-        ctx.arc(c, c, r * reach, 0, Math.PI * 2);
-      } else {
-        if (to < from) to += 360;
-        ctx.moveTo(c, c);
-        ctx.arc(c, c, r * reach, rad(from), rad(to));
-        ctx.closePath();
-      }
-      ctx.fill();
-      ctx.stroke();
-    }
-
-    // Himmelsrichtungen
-    ctx.fillStyle = color("--muted");
-    ctx.font = "600 12px " + color("--font");
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    [["N", 0], ["O", 90], ["S", 180], ["W", 270]].forEach(([label, deg]) => {
-      ctx.fillText(label, c + Math.cos(rad(deg)) * (r + 12), c + Math.sin(rad(deg)) * (r + 12));
+  // --------------------------------------------------------------------------- Alle Felder mit data-key --
+  const fields = [...form.querySelectorAll("[data-key]")]
+    .filter((x) => x !== reach && x.dataset.key !== "VIEW_ONLY").map((input) => {
+      const row = $("row-" + input.dataset.key);
+      const box = row.querySelector(".times, .layouts, .check-chips");
+      return { key: input.dataset.key, input, row, box, label: $("label-" + input.dataset.key)
+        || row.querySelector(".label"), kind: box ? box.className.split(" ")[0] : input.type };
     });
+  const OFF_HOURS = "00:00-00:00";             // Uhrzeiten mit Schalter: aus ist ein leeres Fenster
+  let held = null;                             // Regler, den man gerade zieht
 
-    // Flugzeuge
-    for (const p of lastPlanes) {
-      const d = Math.min(1, p.dist_km / range) * r;
-      const x = c + Math.cos(rad(p.az)) * d;
-      const y = c + Math.sin(rad(p.az)) * d;
-      ctx.beginPath();
-      ctx.arc(x, y, p.in_view === "now" ? 4.5 : 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = p.in_view === "now" ? color("--accent") : color("--text");
-      ctx.fill();
+  const PAINT = {
+    checkbox: (f, v) => {
+      f.input.checked = v === "1";
+    },
+    range: (f, v) => {
+      if (held !== f) f.input.value = v;
+      drawLevel(f);
+    },
+    text: (f) => {
+      if (!f.row.classList.contains("invalid") && document.activeElement !== f.input) f.input.value = state[f.key] || "";
+      if (f.key !== "HOME_ALT_M") f.input.placeholder = fallback(f.key).replace(/\.0$/, "");
+    },
+    times: (f, v) => {
+      const toggle = f.row.querySelector(".times-on");
+      const off = Boolean(toggle) && v.split("-")[0] === v.split("-")[1];
+      const shown = (off ? fallback(f.key) : v).split("-");
+      if (toggle) toggle.checked = !off;
+      f.box.hidden = off;
+      f.box.querySelectorAll("input").forEach((input, i) => {
+        if (document.activeElement !== input) input.value = shown[i] || "";
+      });
+    },
+    layouts: (f, v) => {
+      for (const radio of f.box.querySelectorAll("input")) radio.checked = radio.value === v;
+    },
+    "check-chips": (f, v) => {
+      for (const box of f.box.querySelectorAll("input")) box.checked = v.split(",").includes(box.value);
+    },
+  };
+
+  function drawLevel(f) {
+    const text = Math.round((Number(f.input.value) / Number(f.input.max)) * 100) + " %";
+    $("out-" + f.key).textContent = text;
+    f.input.setAttribute("aria-valuetext", text);
+  }
+
+  function savedText(f) {
+    return f.label.textContent + " gespeichert";
+  }
+
+  for (const f of fields) {
+    f.row.addEventListener("input", () => clearError(f.row));
+    if (f.kind === "checkbox") {
+      f.input.addEventListener("change", () => commit({ [f.key]: f.input.checked ? "1" : "0" },
+        f.label.textContent + (f.input.checked ? ": an" : ": aus")));
+    } else if (f.kind === "range") {
+      f.input.addEventListener("input", () => {
+        held = f;
+        drawLevel(f);
+      });
+      f.input.addEventListener("change", () => {
+        held = null;
+        commit({ [f.key]: f.input.value }, "Helligkeit gespeichert");
+      });
+    } else if (f.kind === "text") {
+      f.input.addEventListener("change", () => commit({ [f.key]: f.input.value.trim().replace(",", ".") },
+        savedText(f)));
+      f.input.addEventListener("blur", () => PAINT.text(f));
+    } else if (f.kind === "times") {
+      const toggle = f.row.querySelector(".times-on");
+      const inputs = [...f.box.querySelectorAll("input")];
+      f.box.addEventListener("change", () => {
+        const [from, to] = inputs.map((input) => input.value);
+        if (from && to) commit({ [f.key]: from + "-" + to }, savedText(f));
+        else if (!from && !to) commit({ [f.key]: null }, savedText(f));
+      });
+      f.box.addEventListener("focusout", (event) => {        // nur eine Zeit da: zurück zum Gespeicherten
+        if (!f.box.contains(event.relatedTarget)) setTimeout(() => PAINT.times(f, value(f.key)));
+      });
+      if (toggle) {
+        toggle.addEventListener("change", () => commit({ [f.key]: toggle.checked ? null : OFF_HOURS },
+          f.label.textContent + (toggle.checked ? ": an" : ": aus")));
+      }
+    } else if (f.kind === "layouts") {
+      f.box.addEventListener("change", (event) => {
+        look(null);
+        commit({ [f.key]: event.target.value }, "Aufteilung gespeichert");
+      });
+    } else {
+      f.box.addEventListener("change", () => {
+        const chosen = [...f.box.querySelectorAll("input:checked")].map((input) => input.value);
+        if (chosen.length) {
+          commit({ [f.key]: chosen.join(",") }, savedText(f));
+        } else {
+          draw();
+          say("Eine Infoseite muss bleiben.");
+        }
+      });
     }
-
-    // Das Fenster in der Mitte
-    ctx.beginPath();
-    ctx.arc(c, c, 4, 0, Math.PI * 2);
-    ctx.fillStyle = color("--strong");
-    ctx.fill();
-    ctx.fillStyle = color("--muted");
-    ctx.font = "11px " + color("--font");
-    ctx.textAlign = "right";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(decimal.format(range) + " km", size - 4, size - 4);
   }
 
-  planes.addEventListener("pointerdown", () => {
-    holdUntil = Date.now() + HOLD_MS;
+  // Alles unter "Erweitert" außer dem Sichtfeld, das oben noch einmal steht
+  const resets = fields.filter((f) => f.row.closest("#sec-adv .group + .group")).map((f) => f.key);
+  $("reset").addEventListener("click", () => {
+    for (const f of fields) clearError(f.row);
+    commit(Object.fromEntries(resets.map((key) => [key, null])), "Anzeige und Licht stehen auf Standard");
   });
-  planes.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-set]");
-    if (!button) return;
-    holdUntil = Date.now() + HOLD_MS;
-    setField(button.dataset.set, button.dataset.value);
-    calibNote.textContent = button.dataset.name + ": " + button.dataset.value + "° übernommen. Speichern nicht "
-      + "vergessen.";
-  });
-  for (const key of ["VIEW_FROM", "VIEW_TO", "VIEW_MAX_KM", "RADIUS_KM"]) {
-    const control = document.getElementById("f-" + key);
-    if (control) control.addEventListener("input", drawCompass);
-  }
-  window.addEventListener("resize", drawCompass);
 
-  // Nur abrufen, solange das Eichen zu sehen ist: Sonst verschöbe die wachsende Liste, was darunter steht.
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver((entries) => {
-      inView = entries.some((entry) => entry.isIntersecting);
-      if (inView) refresh();
-    }).observe(calib);
+  // --------------------------------------------------------------------------------------- Alles zeigen --
+  function drawSummaries() {
+    const on = items.filter(itemOn).length;
+    $("sum-idle").textContent = on === items.length ? "Alles an"
+      : on ? on + " von " + items.length + " an" : "Alles aus, das Panel bleibt dann dunkel";
+    const { from, to } = edges();
+    $("sum-window").textContent = (!only() ? "Alles ringsum" : span() >= 360 ? "Rundum" : wind(from) + " bis "
+      + wind(to)) + ", bis " + decimal.format(far()) + " km";
+    const layout = fields.find((f) => f.key === "LAYOUT").box.querySelector("input:checked");
+    $("sum-look").textContent = (layout ? layout.parentElement.textContent.trim() : "")
+      + (value("CALM") === "1" ? ", ruhig" : "");
+    const share = (key) => $("out-" + key).textContent;
+    const [start, end] = value("QUIET_HOURS").split("-");
+    $("sum-light").textContent = share("BRIGHTNESS_DAY") + " am Tag, " + share("BRIGHTNESS_EVENING") + " am Abend"
+      + (start !== end ? ", aus von " + start + " bis " + end : "");
+    const evening = $("hint-BRIGHTNESS_EVENING");
+    evening.textContent = value("DAY_HOURS") ? "Ab " + value("DAY_HOURS").split("-")[1] + " Uhr."
+      : "Ab Sonnenuntergang.";
+    const own = [...resets, "HOME_ALT_M", "VIEW_MAX_ELEV"].filter((key) => key in state).length;
+    $("sum-adv").textContent = !own ? "Alles auf Standard" : own === 1 ? "1 eigener Wert" : own + " eigene Werte";
   }
-  document.addEventListener("visibilitychange", refresh);
-  drawCompass();
-  refresh();
-  setInterval(refresh, REFRESH_MS);
+
+  function draw() {
+    for (const f of fields) PAINT[f.kind](f, value(f.key));
+    drawItems();
+    drawCaption();
+    drawWindow();
+    drawSummaries();
+  }
+
+  document.addEventListener("model", (event) => {
+    const first = !started;
+    started = true;
+    model = event.detail;
+    drawCaption();
+    if (!drag && $("sec-window").open) drawCompass();
+    // Die Liste der Flüge schiebt die Einstellungen nach unten: beim Aufruf mit Sprungziel noch einmal hin
+    if (first && location.hash === "#einstellungen") $("einstellungen").scrollIntoView();
+  });
+  $("sec-window").addEventListener("toggle", drawCompass);
+
+  if (matchMedia("(min-width: 48rem)").matches) {
+    for (const id of ["sec-idle", "sec-window"]) $(id).open = true;
+  }
+  draw();
 })();

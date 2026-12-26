@@ -30,6 +30,7 @@ from datetime import datetime
 
 from .data import load_airports
 from .geo import haversine_km
+from .sun import SUN_HORIZON, sun_position
 
 log = logging.getLogger("config")
 
@@ -219,6 +220,7 @@ def _env(name: str, default, parse=None, panel: tuple[str, str] | None = None, u
 
 
 CARD_PREFIX = "CARD_"
+SCAN_KM = 80.0          # so weit zählen Statistik, seltene Flugzeuge und Notfälle ohne SCAN_RADIUS_KM
 
 
 def _text(v) -> str:
@@ -261,23 +263,23 @@ class Config:
     home_lon: float = _env("HOME_LON", 13.40, _lon, panel=("Standort", "Längengrad des Fensters, Dezimalgrad"),
                            ui=Ui("Längengrad", "", "°"))
     home_alt_m: float = _env("HOME_ALT_M", 40.0, _height,
-                             panel=("Standort", "Augenhöhe am Fenster über dem Meer, Meter"),
-                             ui=Ui("Augenhöhe über dem Meer", "Wie hoch die Augen am Fenster über Normalnull sind: "
-                                   "Berlin liegt bei etwa 35 m, dazu rund 3 m je Stockwerk.", "m"))
+                             panel=("Standort", "Augenhöhe am Fenster über dem Meer, Meter; leer = geschätzt nach dem "
+                                                "Flughafen"),
+                             ui=Ui("Augenhöhe über dem Meer", "Wie hoch die Augen am Fenster über Normalnull sind. "
+                                   "Leer: geschätzt nach dem nächsten Flughafen.", "m"))
     radius_km: float = _env("RADIUS_KM", 40.0, _km,
                             panel=("Standort", "angezeigt wird, was höchstens so weit weg ist, km"),
-                            ui=Ui("Umkreis", "Flugzeuge bis zu dieser Entfernung kommen aufs Panel.", "km"))
+                            ui=Ui("Wie weit", "Flugzeuge bis zu dieser Entfernung kommen aufs Panel.", "km"))
     max_alt_m: float = _env("MAX_ALT_M", 6000.0, _float(-500, 20000),
                             panel=("Standort", "... und höchstens so hoch, Meter"),
                             ui=Ui("Höchste Flughöhe",
                                   "Was höher fliegt, etwa in Reiseflughöhe, lässt das Panel weg.", "m"))
-    # Abrufradius für Statistik, seltene Flugzeuge und Notfall-Squawks; ohne Angabe
-    # wie RADIUS_KM (siehe for_panel)
-    scan_radius_km: float = _env("SCAN_RADIUS_KM", 40.0, _km,
+    # Abrufradius für Statistik, seltene Flugzeuge und Notfall-Squawks; ohne Angabe SCAN_KM, mindestens RADIUS_KM
+    # (siehe for_panel). Die Einstellungsseite zeigt ihn nicht: Dort gibt es nur eine Entfernung, RADIUS_KM.
+    scan_radius_km: float = _env("SCAN_RADIUS_KM", SCAN_KM, _km,
                                  panel=("Standort",
-                                        "Abrufradius für Statistik, Seltenes und Notfälle, km; leer = RADIUS_KM"),
-                                 ui=Ui("Umkreis für Statistik", "Für Tageszahlen, seltene Flugzeuge und Notfälle. "
-                                       "Leer heißt: wie der Umkreis.", "km"))
+                                        "Abrufradius für Statistik, Seltenes und Notfälle, km; mindestens RADIUS_KM, "
+                                        "wenn nicht gesetzt"))
 
     # --- Sichtfeld: Richtung im Uhrzeigersinn von VIEW_FROM bis VIEW_TO (0 = Nord,
     # 90 = Ost), Höhenwinkel über dem Horizont, Sichtweite. Default: rundum.
@@ -294,12 +296,9 @@ class Config:
     view_max_elev: float = _env("VIEW_MAX_ELEV", 90.0, _elev, panel=("Sichtfeld", "Obergrenze, Grad (Balkon darüber)"),
                                 ui=Ui("Obergrenze",
                                       "Steiler nach oben verdeckt etwa ein Balkon darüber die Sicht.", "°"))
-    view_max_km: float = _env("VIEW_MAX_KM", 100.0, _km, panel=("Sichtfeld", "Sichtweite, km"),
-                              ui=Ui("Sichtweite", "Wie weit man Flugzeuge noch erkennt. Nachts mit "
-                                    "Landescheinwerfern oft 50 bis 60 km.", "km"))
+    view_max_km: float = _env("VIEW_MAX_KM", 100.0, _km, panel=("Sichtfeld", "Sichtweite, km"))
     view_only: bool = _env("VIEW_ONLY", False, panel=("Sichtfeld", "1: nur zeigen, was im Sichtfeld ist"),
-                           ui=Ui("Nur Sichtbares zeigen", "Das Panel zeigt dann nur Flugzeuge, die man gerade aus "
-                                 "dem Fenster sehen kann."))
+                           ui=Ui("Welche Flugzeuge"))
     show_other: bool = _env("SHOW_OTHER", True,
                             panel=("Sichtfeld",
                                    "1: Privatflieger, Hubschrauber, Polizei, Militär in der Rotation, "
@@ -349,7 +348,7 @@ class Config:
                                   "zuerst."))
     calm: bool = _env("CALM", False,
                       panel=("Anzeige", "1: ruhiger Modus (nichts blinkt, seltener Wechsel, nur Landezeit und Höhe)"),
-                      ui=Ui("Ruhiger Modus", "Nichts blinkt, seltener Wechsel, nur Landezeit und Höhe."))
+                      ui=Ui("Ruhig", "Nichts blinkt, und das Bild wechselt seltener."))
     page_seconds: int = _env("PAGE_SECONDS", 4, _int(1, DAY_S), panel=("Anzeige", "Sekunden je Infoseite"),
                              ui=Ui("Zeit je Infoseite", "", "s"))
     flight_seconds: int = _env("FLIGHT_SECONDS", 0, _int(0, DAY_S),
@@ -392,14 +391,14 @@ class Config:
     brightness_day: int = _env("BRIGHTNESS_DAY", 90, _int(0, 255), panel=("Helligkeit", "tagsüber, 0 bis 255"),
                                ui=Ui("Tagsüber", "", "", slider=(0, 255, 1)))
     brightness_evening: int = _env("BRIGHTNESS_EVENING", 35, _int(0, 255), panel=("Helligkeit", "abends, 0 bis 255"),
-                                   ui=Ui("Abends", "", "", slider=(0, 255, 1)))
-    day_hours: tuple[int, int] = _env("DAY_HOURS", (8 * 60, 19 * 60), _hours,
-                                      panel=("Helligkeit", "Tag von-bis, z. B. 08:00-19:00"),
-                                      ui=Ui("Tag", "In dieser Zeit leuchtet das Panel mit der Helligkeit für "
-                                            "tagsüber, sonst mit der für abends."))
+                                   ui=Ui("Abends", "Ab Sonnenuntergang.", "", slider=(0, 255, 1)))
+    day_hours: tuple[int, int] | None = _env(
+        "DAY_HOURS", None, _hours,
+        panel=("Helligkeit", "Tag von-bis, z. B. 08:00-19:00; leer = von Sonnenaufgang bis Sonnenuntergang"),
+        ui=Ui("Tag", "Leer heißt: von Sonnenaufgang bis Sonnenuntergang."))
     quiet_hours: tuple[int, int] = _env("QUIET_HOURS", (0, 6 * 60 + 30), _hours,
                                         panel=("Helligkeit", "Ruhezeit: Panel dunkel, kein Abruf, z. B. 00:00-06:30"),
-                                        ui=Ui("Ruhezeit", "Das Panel ist dann dunkel und ruft nichts ab.",
+                                        ui=Ui("Nachts aus", "Das Panel ist dann dunkel und ruft nichts ab.",
                                               can_off=True))
 
     # --- Betrieb
@@ -464,8 +463,10 @@ class Config:
         _panel_airport(server, values, problems)
         if remote:
             _cap_radii(server, settings, values, problems)
-        if "radius_km" in values and "scan_radius_km" not in values:
-            values["scan_radius_km"] = values["radius_km"]
+        if "scan_radius_km" not in values:
+            values["scan_radius_km"] = max(server.scan_radius_km, values.get("radius_km", server.radius_km))
+        if "home_alt_m" not in values:
+            values["home_alt_m"] = _eye_level(server, values)
         if remote:
             for key in ("radius_km", "scan_radius_km"):
                 values[key] = min(values.get(key, getattr(server, key)), server.panel_max_radius_km)
@@ -518,12 +519,15 @@ class Config:
         return (self.home_lat - dlat, self.home_lon - dlon, self.home_lat + dlat, self.home_lon + dlon)
 
     def brightness(self, now: float) -> int:
-        """Helligkeit nach Uhrzeit; in den Quiet Hours 0 (Panel schwarz, kein Abruf)."""
+        """Helligkeit nach Uhrzeit; in den Quiet Hours 0 (Panel schwarz, kein Abruf). Tag ist DAY_HOURS, ohne Angabe,
+        solange über dem Fenster die Sonne steht."""
         t = datetime.fromtimestamp(now)
         minute = t.hour * 60 + t.minute
         if in_hours(self.quiet_hours, minute):
             return 0
-        if in_hours(self.day_hours, minute):
+        day = (in_hours(self.day_hours, minute) if self.day_hours is not None
+               else sun_position(now, self.home_lat, self.home_lon)[1] > SUN_HORIZON)
+        if day:
             return self.brightness_day
         return self.brightness_evening
 
@@ -629,6 +633,17 @@ def panel_settings_from_env(env: Mapping[str, str]) -> dict[str, str]:
 
 def _find_airport(iata: str, data_dir: str):
     return next((a for a in load_airports(data_dir) if a.iata == iata), None)
+
+
+def _eye_level(server: "Config", values: dict) -> float:
+    """Die Augenhöhe ohne Angabe (for_panel): so hoch wie der Flughafen des Panels, ohne Flughafen (AIRPORT=-) wie
+    der nächste in airports.json. Für den Blickwinkel genügt das: 10 m machen auf 10 km weniger als 0,1° aus."""
+    if values.get("local_airport_iata", server.local_airport_iata):
+        return values.get("airport_alt_m", server.airport_alt_m)
+    lat, lon = values.get("home_lat", server.home_lat), values.get("home_lon", server.home_lon)
+    near = min((a for a in load_airports(server.data_dir) if a.elev_m is not None),
+               key=lambda a: haversine_km(lat, lon, a.lat, a.lon), default=None)
+    return near.elev_m if near else server.home_alt_m
 
 
 def _panel_airport(server: "Config", values: dict, problems: list[tuple[str, str]] | None) -> None:

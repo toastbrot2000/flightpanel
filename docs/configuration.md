@@ -97,10 +97,10 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 | Setting | Default | Meaning |
 |---|---|---|
 | `HOME_LAT`, `HOME_LON` | `52.52`, `13.40` | window position, decimal degrees |
-| `HOME_ALT_M` | `40` | eye height at the window above sea level, metres |
+| `HOME_ALT_M` | airport elevation | eye height at the window above sea level, metres |
 | `RADIUS_KM` | `40` | show aircraft at most this far away |
 | `MAX_ALT_M` | `6000` | … and at most this high, metres |
-| `SCAN_RADIUS_KM` | = `RADIUS_KM` | radius for statistics, rare aircraft and emergencies |
+| `SCAN_RADIUS_KM` | `80`, at least `RADIUS_KM` | radius for statistics, rare aircraft and emergencies; not on the settings page |
 | `VIEW_FROM`, `VIEW_TO` | `0`, `360` | view field, clockwise from/to in degrees (0 north, 90 east); 0 to 360 = all around |
 | `VIEW_MIN_ELEV` | `0` | minimum elevation above the horizon, degrees (buildings, trees) |
 | `VIEW_MAX_ELEV` | `90` | maximum elevation, degrees (a balcony above) |
@@ -122,7 +122,7 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 | `IDLE_OFF_MINUTES` | `15` | waiting time for `IDLE_OFF` |
 | `IDLE_CLOCK_SHARE` | `0.35` | share of the clock among idle cards, 0 to 1 |
 | `BRIGHTNESS_DAY`, `BRIGHTNESS_EVENING` | `90`, `35` | brightness 0 to 255 |
-| `DAY_HOURS` | `08:00-19:00` | daytime brightness window |
+| `DAY_HOURS` | sunrise to sunset | daytime brightness window, e.g. `08:00-19:00` |
 | `QUIET_HOURS` | `00:00-06:30` | panel dark, no fetching |
 | `CARD_<ID>` | `1` | `0` turns an idle card off, e.g. `CARD_PIGEON=0` (IDs in [screens.md](screens.md)) |
 
@@ -136,9 +136,16 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 
 ## Settings page
 
-With `SETTINGS_PAGE=1` there is a mobile-friendly page at `/settings`: on the LAN port for the LAN panel (no login, so anyone on your home network can change it), and for remote panels behind Cloudflare Access ([remote-panels.md](remote-panels.md)). It sets the same panel settings as `panels set` with the same validation, never `.env` settings, and saved values apply immediately. The page is in German.
+With `SETTINGS_PAGE=1` the page at `/` shows the panel and its settings together: on the LAN port for the LAN panel (no login, so anyone on your home network can change it), and for remote panels behind Cloudflare Access ([remote-panels.md](remote-panels.md)). It sets the same panel settings as `panels set` with the same validation, never `.env` settings, and every change is saved and applied immediately, with an undo. The page is in German.
 
-A new panel starts with a three-step setup: where it is (phone location, HTTPS only, or pasted coordinates), which way the window faces (tap a direction or measure it with the phone's compass; it covers 60° to each side), and what to show. It appears until `HOME_LAT`, `HOME_LON` and `VIEW_FROM` are set; `/settings?setup=1` opens it again, `/settings?all=1` skips it. Afterwards the page shows the view field, four topic switches (airport, satellites and sun, statistics, holidays and fun) and brightness with quiet hours. Single cards are under "Einzeln auswählen", all other settings under "Erweitert".
+A new panel starts with a three-step setup: where it is (phone location, HTTPS only, or pasted coordinates), which way the window faces (tap a direction or measure it with the phone's compass; it covers 60° to each side), and what to show. It appears until `HOME_LAT`, `HOME_LON` and `VIEW_FROM` are set; `/settings?setup=1` opens it again, `/settings?all=1` skips it. After that `/settings` leads to the page at `/`.
+
+The panel picture stays on top. Below it are the aircraft nearby and five sections that open in place, each with its current state:
+
+- **Wenn kein Flug zu sehen ist:** one switch for everything the panel shows between flights. Tapping a name previews it on top, on this page only. Closely related cards share a switch, for example sunrise and sunset; `panels set` can still set them one by one.
+- **Fenster und Flugzeuge:** the view field on a compass with two handles, whether only visible aircraft count, and one distance, "Wie weit" (`RADIUS_KM`). Moving it clears an older `VIEW_MAX_KM`. Statistics, rare aircraft and emergencies reach 80 km by themselves (`SCAN_RADIUS_KM`).
+- **Darstellung**, **Licht:** layout, calm mode, brightness and the hours the panel is off.
+- **Erweitert:** exact degrees and heights, timings, info pages, fixed daytime hours.
 
 ---
 
@@ -146,11 +153,11 @@ A new panel starts with a three-step setup: where it is (phone location, HTTPS o
 
 Real sightings beat a sketch. Stand at the window with your phone:
 
-1. **Location:** copy the coordinates of the window from a map app (long press) and paste them into the setup of the settings page ("latitude, longitude"). Add `HOME_ALT_M`, your eye height above sea level.
-2. **Wait for planes.** The settings page ("Mit einem Flugzeug genau einstellen") lists all aircraft nearby, refreshed every 5 s: callsign, type, direction, elevation above the horizon, distance and whether it is in the view field. Without the settings page, read `nearby` in `/display.json`: `az` is the direction, `elev` the elevation.
-3. **Set the edges:** the view field runs clockwise from start to end (0 = north, 90 = east). When a plane disappears behind a building, use its direction as start or end of the view field (the page has buttons for that); use its elevation as minimum elevation for roofs and trees. The visibility range is how far you can still see planes: approaching aircraft are often visible at night from 50 to 60 km by their landing lights, high overflights are faint and clouds hide them.
-4. **Only the view field:** set `VIEW_ONLY=1` so the panel only shows what you can actually see.
-5. **Save**, watch a few more planes and adjust.
+1. **Location:** copy the coordinates of the window from a map app (long press) and paste them into the setup of the settings page ("latitude, longitude"). `HOME_ALT_M`, your eye height above sea level, is estimated from the airport; set it if you live much higher or lower.
+2. **Wait for planes.** The compass under "Fenster und Flugzeuge" shows all aircraft nearby. Tap one to see its direction, distance and height, and why the panel leaves it out. Without the settings page, read `nearby` in `/display.json`: `az` is the direction, `elev` the elevation.
+3. **Set the edges:** the view field runs clockwise from start to end (0 = north, 90 = east). When a plane disappears behind a building, use its direction as start or end of the view field (tap it on the compass, the page has buttons for that); for roofs and trees pick what is in the way, or enter the exact elevation under "Erweitert". The visibility range (`VIEW_MAX_KM`, only with `panels set`) is how far you can still see planes: approaching aircraft are often visible at night from 50 to 60 km by their landing lights, high overflights are faint and clouds hide them.
+4. **Only the view field:** choose "Nur was ich sehe" (`VIEW_ONLY=1`) so the panel only shows what you can actually see.
+5. Watch a few more planes and adjust. The page saves every change by itself.
 
 ---
 
@@ -186,18 +193,18 @@ Logos are trademarks of their owners; they stay on your server.
 
 | Path | Purpose |
 |---|---|
-| `/` | preview page, with links to layouts and every idle card |
+| `/` | preview page, with links to layouts and every idle card; with `SETTINGS_PAGE=1` the panel, aircraft nearby and all settings |
 | `/panel/frame` (LAN port also `/frame`) | binary frame for the ESP32: `[1, brightness, 128, 32]` + 12 288 bytes RGB |
 | `/panel/firmware.txt`, `/panel/firmware.bin` | signed firmware updates ([hardware.md](hardware.md#7-signed-firmware-updates)) |
 | `/frame.png` | preview image; `layout=A\|B\|C`, `card=<id>` (with demo data if the card has nothing to say), `scale`, `gap=0` |
-| `/display.json` | display model, plus `nearby`: all aircraft in range with direction, elevation, visibility, landing sequence |
+| `/display.json` | display model, plus `showing` (what the panel shows), `around` (all aircraft in the fetch radius) and `nearby`: all aircraft in range with direction, elevation, visibility, landing sequence |
 | `/health` | sources, effective settings, cache, logos, last ESP32 fetch (`esp32.alive=false`: panel stuck), one line per panel under `panels`, nightly maintenance (`dream`), database state, remote access state |
 | `/ok` | `ok` with 200, otherwise 503 and the reasons; for the Docker health check and an uptime monitor |
 | `/ok?panel=<id>` | the same for one panel only (fresh data for its region, its ESP32 fetching while it should be bright): one uptime-monitor entry per panel, also for a panel far away; 404 for an unknown id |
 | `/issues` | collected anomalies (below); `POST /issues/clear` empties the list |
 | `/stats` | daily statistics, collection album, rare sightings, landing direction |
 | `/idle` | idle cards: tier, whether they currently have something to say, which one is showing |
-| `/settings` | settings page, only with `SETTINGS_PAGE=1` |
+| `/settings` | setup, then the settings on `/`; only with `SETTINGS_PAGE=1` |
 
 **`/ok`** is red when there was no fresh flight data for 15 minutes, the LAN panel hasn't fetched for 10 minutes (once it had), the code raised errors in the last hour, the database was put aside, a panel's frame requests were refused with 421 (see [LAN_HOSTS](#allowed-host-names-lan_hosts)), or, with remote access, the firmware trust list is outdated. Point an uptime monitor (Uptime Kuma or similar) at `http://<server>:8080/ok` and you only hear from it when something is really wrong; `docker ps` then shows the container as `unhealthy`. Use `/ok` for alerts, not as a liveness probe that restarts the container: most of what it reports isn't fixed by a restart. Remote panels don't count towards `/ok`; `panels list` and `/health` show when each panel last fetched.
 

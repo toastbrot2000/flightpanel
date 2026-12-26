@@ -37,6 +37,8 @@ from .view import Sighting, in_view, sighting, visibility
 
 log = logging.getLogger("build")
 
+AROUND_MAX = 60         # so viele Flugzeuge bekommt der Kompass der Webseite höchstens (DisplayModel.around)
+
 SHORTLIST = 8          # so viele Kandidaten werden per Route als Airline oder nicht eingeordnet
 EMERGENCY = {"7700": "NOTFALL", "7600": "FUNKAUSFALL", "7500": "ENTFÜHRUNG"}
 
@@ -85,7 +87,7 @@ async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, d
             b.note(s, routes[s.callsign])
     in_view_ids = {s.icao24 for s, _, vis in cands if vis > 0}
     model = DisplayModel(flights=flights, source=source, empty=not flights,
-                         nearby=_nearby(cfg, cands, b.seq, b.etas, preds),
+                         nearby=_nearby(cfg, cands, b.seq, b.etas, preds), around=_around(cfg, states, names),
                          departures=find_departures(cfg, states, routes, names) if cfg.has_airport else [],
                          arrivals=_arrivals(states, b.seq, b.etas, routes, in_view_ids, names),
                          landing_course=course, course_votes=votes, alert=find_alert(cfg, states, names))
@@ -156,6 +158,22 @@ def find_alert(cfg: Config, states: list[State], names: dict[str, dict]) -> dict
             "alt_ft": int(s.baro_alt_m * FT_PER_M) if s.baro_alt_m is not None else None,
             "in_view": in_view(cfg, v)}))
     return min(hits, key=lambda h: h[0])[1] if hits else None
+
+
+def _around(cfg: Config, states: list[State], names: dict[str, dict]) -> list[dict]:
+    """Die nächsten AROUND_MAX in der Luft im Abrufradius, auch was das Panel nicht zeigt: Der Kompass der Webseite
+    sagt damit, warum eines fehlt (zu weit, zu hoch, nicht im Fenster, privat). other: keine Airline."""
+    out = []
+    for s in states:
+        if s.on_ground:
+            continue
+        v = sighting(cfg, s.lat, s.lon, s.alt_m)
+        if v.dist_km <= cfg.fetch_radius_km:
+            out.append({"callsign": s.callsign or s.icao24.upper(), "icao24": s.icao24, "az": round(v.az) % 360,
+                        "elev": round(v.elev, 1), "dist_km": round(v.dist_km, 1),
+                        "alt_m": round(s.baro_alt_m) if s.baro_alt_m is not None else None,
+                        "other": not is_airline(s.callsign, {}, names, s.category)})
+    return sorted(out, key=lambda p: p["dist_km"])[:AROUND_MAX]
 
 
 def _nearby(cfg: Config, cands: list[Candidate], seq: dict[str, int], etas: dict[str, float],

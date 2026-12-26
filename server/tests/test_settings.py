@@ -3,6 +3,7 @@ kein Stil in der Seite. Speichern nur als JSON, von der Seite dieses Servers, ge
 übernimmt es sofort, ohne Neustart. Ohne den Schalter gibt es die Seite nicht."""
 
 import asyncio
+import html
 import json
 import os
 import re
@@ -16,7 +17,9 @@ from conftest import make_cfg
 from flightpanel.cards import CARDS
 from flightpanel.config import panel_fields
 from flightpanel.main import App
-from flightpanel.web import STATIC_DIR, make_web_app
+from flightpanel.model import DisplayModel
+from flightpanel.settings import HIDDEN
+from flightpanel.web import SAMPLE_FLIGHTS, STATIC_DIR, make_web_app
 
 HOST = "192.168.1.5:8080"           # so fragt der Browser den Server an (Host) ...
 ORIGIN = f"http://{HOST}"           # ... und das ist dann der Origin seiner Seiten
@@ -51,6 +54,11 @@ def stored(app: App) -> dict:
     return app.db.panel_get("home")["settings"]
 
 
+def data(text: str, name: str) -> dict:
+    """Ein data-Attribut des Formulars mit JSON, wie settings.js es liest."""
+    return json.loads(html.unescape(re.search(rf'data-{name}="([^"]*)"', text)[1]))
+
+
 def test_without_the_switch_there_is_no_page(tmp_path):
     async def run():
         async with page(tmp_path, settings_page=False) as (_app, client):
@@ -66,21 +74,21 @@ def test_without_the_switch_there_is_no_page(tmp_path):
 def test_the_page_shows_every_panel_setting_and_every_card(tmp_path):
     async def run():
         async with page(tmp_path) as (_app, client):
-            r = await client.get("/settings?all=1")
+            r = await client.get("/")
             text = await r.text()
             assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
             inline_free(text)
             for f in panel_fields():
                 key = f.metadata["env"]
-                n = 0 if f.metadata["owner"] else 1             # was nur der Betreiber setzt, fehlt ganz
+                n = 0 if f.metadata["owner"] or key in HIDDEN else 1        # was nur der Betreiber setzt, fehlt ganz
                 assert text.count(f'data-key="{key}"') == text.count(f'id="row-{key}"') == n, key
-            for c in CARDS:
-                assert f'id="f-CARD_{c.id.upper()}" data-key="CARD_{c.id.upper()}" checked>' in text, c.id
-            assert 'placeholder="52.52"' in text and 'data-default="00:00-06:30"' in text  # Defaults
+            cards = [k for keys in re.findall(r'data-cards="([^"]*)"[^>]* checked>', text) for k in keys.split()]
+            assert sorted(cards) == sorted(f"CARD_{c.id.upper()}" for c in CARDS)          # jede genau einmal, an
+            assert data(text, "state") == {} and data(text, "defaults")["QUIET_HOURS"] == "00:00-06:30"
+            assert "HOME_LAT" not in text and "52.52" not in text                           # nie Koordinaten
             assert 'name="layout-pick" value="C" checked>' in text                       # LAYOUT: Standard
             assert re.search(r'id="f-BLINK" data-key="BLINK"[^>]* checked>', text)        # BLINK: Standard an
-            assert 'id="planes"' in text and 'href="/settings?setup=1"' in text            # Eichen, Einrichtung
-            assert 'href="/settings"' in await (await client.get("/")).text()               # die Vorschau verlinkt sie
+            assert 'id="compass"' in text and 'href="/settings?setup=1"' in text           # Sichtfeld, Einrichtung
             for name, kind in (("settings.js", "text/javascript"), ("setup.js", "text/javascript"),
                                ("location.js", "text/javascript"), ("settings.css", "text/css")):
                 r = await client.get(f"/static/{name}")
@@ -93,14 +101,19 @@ def test_stored_values_are_shown_and_escaped(tmp_path):
     async def run():
         async with page(tmp_path) as (app, client):
             app.db.panel_set_settings("home", {"HOME_LAT": "<script>alert(1)</script>", "VIEW_FROM": '110"><b>x',
-                                               "LAYOUT": "b", "BLINK": "0", "CARD_PIGEON": "0", "CARD_CLOCK": "1"})
-            text = await (await client.get("/settings?all=1")).text()
-            assert "<script>alert" not in text and 'value="&lt;script&gt;alert(1)&lt;/script&gt;"' in text
+                                               "LAYOUT": "b", "BLINK": "0", "CARD_PIGEON": "0", "CARD_PLANE": "0",
+                                               "CARD_SUNSET": "0", "CARD_CLOCK": "1",
+                                               "QUIET_HOURS": "<script>alert(2)</script>"})
+            text = await (await client.get("/")).text()
+            assert "<script>alert" not in text and "alert(1)" not in text                   # Koordinaten nie
+            assert data(text, "state") == {"VIEW_FROM": '110"><b>x', "LAYOUT": "B", "BLINK": "0", "CARD_PIGEON": "0",
+                                           "CARD_PLANE": "0", "CARD_SUNSET": "0",
+                                           "QUIET_HOURS": "<script>alert(2)</script>"}
             assert 'value="110&quot;&gt;&lt;b&gt;x"' in text and '"><b>' not in text
             assert 'name="layout-pick" value="B" checked>' in text
             assert re.search(r'id="f-BLINK" data-key="BLINK"[^>]*">', text)            # aus
-            assert 'id="f-CARD_PIGEON" data-key="CARD_PIGEON">' in text                    # aus
-            assert 'id="f-CARD_CLOCK" data-key="CARD_CLOCK" checked>' in text              # an
+            on = {c: bool(re.search(rf'id="on-{c}"[^>]* checked>', text)) for c in ("pigeon", "sunrise", "clock")}
+            assert on == {"pigeon": False, "sunrise": True, "clock": True}                  # teilweise an zählt als an
 
     asyncio.run(run())
 
@@ -300,6 +313,7 @@ def test_a_new_panel_starts_with_the_setup_until_place_and_view_are_known(tmp_pa
                 assert r.status == 200 and r.headers["Cache-Control"] == "no-store"
                 inline_free(text)
                 assert ('id="setup"' in text) != ('id="settings"' in text)
+                assert ('id="settings"' in text) == (r.url.path == "/")              # weiter zur Seite des Panels
                 return 'id="setup"' in text
             assert await is_setup("/settings") and not await is_setup("/settings?all=1")
             assert "Panel einrichten" in await (await client.get("/")).text()
@@ -316,11 +330,46 @@ def test_a_new_panel_starts_with_the_setup_until_place_and_view_are_known(tmp_pa
     asyncio.run(run())
 
 
-def test_every_card_has_a_theme_except_clock_and_emergency():
-    from flightpanel.settings import THEMES, _themes
-    themed = [g for _, _, _, groups in THEMES for g in groups]
-    assert len(themed) == len(set(themed))
-    assert {c.id for c in CARDS if c.group not in themed} == {"clock", "alert"}
-    text = _themes({f"CARD_{c.id.upper()}": "0" for c in CARDS if c.group == "himmel"} | {"CARD_POKEDEX": "0"})
-    on = {t: bool(re.search(rf'aria-labelledby="theme-{t}"[^>]* checked>', text)) for t, *_ in THEMES}
-    assert on == {"flughafen": True, "himmel": False, "statistik": True, "extras": True}
+def test_the_setup_switches_every_card_except_clock_and_emergency():
+    from flightpanel.settings import ITEMS, _themes
+    sky = [c for gid, _, _, items in ITEMS if gid == "sky" for _, _, cards in items for c in cards]
+    text = _themes({f"CARD_{c.upper()}": "0" for c in [*sky, "pokedex"]})
+    keys = [k for part in re.findall(r'data-cards="([^"]*)"', text) for k in part.split()]
+    assert sorted(keys) == sorted(f"CARD_{c.id.upper()}" for c in CARDS if c.id not in ("clock", "alert"))
+    on = {gid: bool(re.search(rf'aria-labelledby="theme-{gid}"[^>]* checked>', text)) for gid, *_ in ITEMS}
+    assert on == {"airport": True, "air": True, "sky": False, "extras": True}
+
+
+def test_one_distance_shows_what_is_in_force(tmp_path):
+    """"Wie weit" ist RADIUS_KM; Werte von früher passen auf den Regler, für weitere Panels gilt ihre Grenze."""
+    from flightpanel.config import Config
+    from flightpanel.settings import render
+    server = make_cfg(scan_radius_km=80)
+
+    def slider(settings, remote=False):
+        text = render(settings, Config.for_panel(server, settings, remote=remote), remote=remote)
+        return re.search(r'data-key="RADIUS_KM" data-scan="(\S+)" min="5" max="(\S+)" step="(\S+)" value="(\S+)"',
+                         text).groups()
+    assert slider({}) == ("80", "80", "5", "40")
+    assert slider({"RADIUS_KM": "33"}) == ("80", "80", "1", "33")
+    assert slider({"RADIUS_KM": "120"}) == ("120", "120", "5", "120")
+    assert slider({"RADIUS_KM": "35", "SCAN_RADIUS_KM": "50"}, remote=True) == ("50", "80", "5", "35")
+
+
+def test_the_page_learns_what_the_panel_shows_and_who_is_around(tmp_path):
+    async def run():
+        async with page(tmp_path) as (app, client):
+            app.db.panel_set_settings("home", {"HOME_LAT": "52.45", "HOME_LON": "13.3", "VIEW_FROM": "110"})
+
+            async def showing():
+                return (await (await client.get("/display.json")).json())["showing"]
+            await client.get("/frame.png?card=clock")                           # nur eine Vorschau, zählt nicht
+            assert await showing() is None
+            app.lan.model = DisplayModel(empty=True)
+            await client.get("/frame.png")
+            assert set(await showing()) == {"card"}
+            app.lan.model = DisplayModel(flights=list(SAMPLE_FLIGHTS))
+            await client.get("/frame.png")
+            assert (await showing())["flight"] in {f.icao24 for f in SAMPLE_FLIGHTS}
+
+    asyncio.run(run())

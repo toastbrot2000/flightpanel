@@ -80,6 +80,7 @@ class DisplayModel:
     stale: bool = False
     empty: bool = False
     nearby: list[dict] = field(default_factory=list)   # alle im Radius, zum Eichen des Sichtfelds
+    around: list[dict] = field(default_factory=list)   # alle in der Luft im Abrufradius (Kompass der Webseite)
     landing_course: float | None = None                # erkannte Landerichtung (Kurs im Endanflug)
     departures: list[dict] = field(default_factory=list)  # wer gerade am Platz startet (Karte "departures")
     arrivals: list[dict] = field(default_factory=list)    # Landefolge mit Herkunft und Minuten ("arrivals")

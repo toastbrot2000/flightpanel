@@ -3,6 +3,7 @@
 import random
 
 from .config import Config
+from .geo import FT_PER_M
 from .model import ARR, DEP, OVF, DisplayModel, Flight
 
 _POOL = [
@@ -51,7 +52,15 @@ def mock_model(cfg: Config, seed: int) -> DisplayModel:
                        "dist_km": round(rnd.uniform(5, 40), 1), "alt_ft": rnd.randint(2000, 20000),
                        "in_view": "no", "seq": None, "eta_s": rnd.choice([None, rnd.randint(40, 580)]),
                        "status": st})
-    model = DisplayModel(flights=flights, source="mock", empty=not flights, nearby=nearby,
+    around = [{"callsign": n["callsign"], "icao24": n["icao24"], "az": n["az"], "elev": n["elev"],
+               "dist_km": n["dist_km"], "alt_m": round(n["alt_ft"] / FT_PER_M), "other": n["callsign"] == "DEFGH"}
+              for n in nearby]
+    # ... und weiter weg oder in Reiseflughöhe: für den Kompass der Webseite
+    around += [{"callsign": f"{rnd.choice(_POOL)[0][:3]}{rnd.randint(10, 9999)}", "icao24": f"3e{i:04x}",
+                "az": rnd.randint(0, 359), "elev": round(rnd.uniform(3, 12), 1),
+                "dist_km": round(rnd.uniform(42, 78), 1), "alt_m": rnd.randint(4000, 11500), "other": False}
+               for i in range(4)]
+    model = DisplayModel(flights=flights, source="mock", empty=not flights, nearby=nearby, around=around,
                          landing_course=cfg.runway_course, course_votes=2)
     if not flights:
         cs, al_icao, al_iata, al, o, d, typ, st = rnd.choice(_POOL)

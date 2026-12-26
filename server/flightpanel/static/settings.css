@@ -1,14 +1,16 @@
-/* Einstellungsseite (settings.py), über den Stilen aller Seiten aus preview.css (Farben, Kopf, Chips). Fürs
+/* Seite mit Einstellungen und Einrichtung (settings.py), über den Stilen aller Seiten aus preview.css (Farben, Kopf, Chips). Fürs
    Telefon zuerst: eine Spalte, Felder in 16 px (sonst zoomt iOS beim Antippen), alles Antippbare mindestens 44 px
-   hoch, Speichern unten in Daumennähe. Eine Datei statt Stilen in der Seite: Die Content-Security-Policy erlaubt nur,
+   hoch. Eine Datei statt Stilen in der Seite: Die Content-Security-Policy erlaubt nur,
    was der Server selbst ausliefert. */
 
 /* Verstecktes bleibt versteckt, auch wo eine Klasse display setzt (.wide, .skip, .times) */
 [hidden] { display: none !important; }
 
-/* Fokus nie unter der Leiste zum Speichern (WCAG 2.4.11) */
+/* Fokus nie unter der Leiste der Einrichtung, dem Panel oben oder der Rückmeldung unten (WCAG 2.4.11) */
 html:has(.form-page) { scroll-padding-bottom: 96px; }
+html:has(.live) { scroll-padding-top: 250px; }
 .form-page { padding-bottom: 8px; }
+.live { padding-bottom: 88px; }
 .head { padding: 12px 0 4px; }
 h1 { margin: 0; font-size: 1.625rem; line-height: 1.2; font-weight: 700; letter-spacing: -0.015em; }
 .lead { margin: 8px 0 0; max-width: 60ch; color: var(--muted); text-wrap: pretty; }
@@ -17,7 +19,6 @@ h1 { margin: 0; font-size: 1.625rem; line-height: 1.2; font-weight: 700; letter-
 /* --- Abschnitte: durch Abstand getrennt, nicht durch Kästen */
 .block { margin-top: 40px; }
 .head + .settings .block:first-child { margin-top: 20px; }
-.view-text { margin: 8px 0 16px; text-align: center; color: var(--strong); font-weight: 550; }
 
 /* --- Aufklappen: was man selten braucht */
 .more { margin-top: 16px; border-top: 1px solid var(--line); }
@@ -36,8 +37,6 @@ h1 { margin: 0; font-size: 1.625rem; line-height: 1.2; font-weight: 700; letter-
 .more > summary:hover { color: var(--strong); }
 .more > summary:hover::after { border-color: var(--strong); }
 .more-body { padding-bottom: 28px; }
-.advanced { margin: 40px 0 24px; border-bottom: 1px solid var(--line); }
-.advanced .group + .group { margin-top: 44px; }
 
 /* --- Felder */
 .field { margin-top: 22px; }
@@ -172,42 +171,106 @@ input[type="time"]:focus { outline: none; border-color: var(--focus); box-shadow
 .layout-option:has(input:checked) span { color: var(--strong); }
 .layout-option:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
 
-/* --- Karten */
-.card-group { margin: 26px 0 0; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); column-gap: 28px; }
-.cards .switch-field { margin-top: 0; border-bottom: 1px solid var(--line); padding: 6px 0; }
-.cards .switch-field .error { margin: 0 0 8px; }
-
-/* --- Eichen am Fenster */
-.calib { margin-top: 28px; }
-.compass-wrap { display: flex; justify-content: center; margin: 16px 0 4px; }
-.compass { display: block; width: min(100%, 280px); height: auto; aspect-ratio: 1; }
-.planes { margin: 8px 0 0; padding: 0; list-style: none; }
-.plane { padding: 14px 0; border-top: 1px solid var(--line); }
-.plane-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.cs { font-weight: 600; color: var(--strong); overflow-wrap: anywhere; }
-.type { color: var(--muted); }
-.view { margin-left: auto; font-size: 0.8125rem; color: var(--muted); }
-.view.now { color: var(--accent); font-weight: 600; }
-.view.soon { color: var(--text); }
-.plane-data { margin: 2px 0 10px; color: var(--muted); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
-.fact { white-space: nowrap; }
-.plane-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.plane-actions button {
-  min-height: 44px; margin: 0; padding: 6px 8px;
-  font: inherit; font-size: 0.875rem; line-height: 1.2; font-weight: 550; color: var(--strong);
-  background: var(--surface-2); border: 1px solid var(--edge); border-radius: var(--radius-sm); cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: border-color 150ms var(--ease), background-color 150ms var(--ease);
+/* --- Das Panel mit Beschriftung: bleibt beim Scrollen stehen, damit man jede Änderung sieht */
+.live .stage {
+  position: sticky; top: 0; z-index: var(--z-sticky); margin: 0 calc(-1 * var(--gutter));
+  padding: 8px var(--gutter) 10px; background: var(--bg); border-bottom: 1px solid var(--line);
 }
-.plane-actions button:hover { border-color: var(--accent-line); }
-.plane-actions button:active { background: var(--accent-soft); }
-.calib-note:empty { display: none; }
-.calib-note { margin: 12px 0 8px; color: var(--accent); }
+.live .device { box-shadow: inset 0 0 0 1px oklch(0.26 0.012 215); }
+.live .setup-link { margin: 16px 0 0; }
+#cap { display: flex; align-items: center; gap: 14px; min-height: 64px; margin-top: 8px; }
+.cap-text { flex: 1; min-width: 0; }
+.cap-name { margin: 0; color: var(--strong); font-weight: 600; line-height: 1.3; }
+#cap .hint { margin: 1px 0 0; font-size: 0.875rem; line-height: 1.35; }
+.cap-switch { display: flex; align-items: center; min-height: 48px; cursor: pointer; }
+.link {
+  min-height: 44px; padding: 0; border: 0; background: none; color: var(--info);
+  font: inherit; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer;
+}
+.link:hover { color: var(--strong); }
 
-/* Ein Feld, das das Eichen oder Einfügen eben gesetzt hat, leuchtet kurz auf */
-@keyframes took { from { box-shadow: 0 0 0 3px var(--accent-line); } to { box-shadow: 0 0 0 3px transparent; } }
-.took input[type="text"] { animation: took 900ms var(--ease); }
+/* --- Die Abschnitte zum Aufklappen, zugeklappt mit ihrem Stand */
+.live .sky { margin-top: 28px; }
+.secs { margin-top: 36px; scroll-margin-top: 250px; }
+.cols > .secs { margin-top: 0; }
+.secs .more { margin: 0; }
+.secs .more:last-child { border-bottom: 1px solid var(--line); }
+.secs .more > summary { padding: 10px 0; }
+.more-name { display: block; color: var(--strong); font-size: 1.0625rem; font-weight: 650; }
+.secs summary .hint { display: block; margin: 1px 0 0; font-size: 0.875rem; font-weight: 400; }
+.more-body > .hint:first-child { margin-top: 0; }
+/* Erweitert: der Name links, das Feld rechts daneben */
+.grid .field { margin-top: 18px; }
+.grid .field:has(> .input) {
+  display: grid; grid-template-columns: minmax(0, 1fr) 7.5rem; column-gap: 16px; align-items: center;
+}
+.grid .field > .input { grid-column: 2; grid-row: 1; margin-top: 0; }
+.grid .field:has(> .input) > .hint { grid-row: 2; grid-column: 1; }
+.grid .field:has(> .hint) > .input { grid-row: 1 / span 2; }
+.grid .field:has(> .input) > .error { grid-column: 1 / -1; }
+.grid .has-unit input[type="text"] { padding-right: 46px; }
+#reset { margin-top: 28px; }
+
+/* --- Einträge: der Name zeigt es oben, der Schalter schaltet es */
+.group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.group-head h3 { margin: 0; color: var(--muted); font-size: 0.875rem; font-weight: 600; }
+.rows { border-top: 1px solid var(--line); }
+.item { display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); }
+.item button {
+  flex: 1; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; color: var(--strong);
+  font: inherit; font-weight: 550; text-align: start; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+.item button:hover { color: var(--accent); }
+.item label { display: flex; align-items: center; min-height: 52px; padding-inline-start: 12px; cursor: pointer; }
+.note { display: block; color: var(--muted); font-size: 0.8125rem; font-weight: 500; line-height: 1.3; }
+.note:empty { display: none; }
+
+/* --- Auswahl nebeneinander */
+.field .segmented { margin-top: 10px; }
+label.seg { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+label.seg input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+label.seg:has(input:checked) { color: var(--on-accent); background: var(--accent); }
+label.seg:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+/* --- Kompass: Sichtfeld mit zwei Griffen, die Flugzeuge nach Richtung und Entfernung */
+.compass { display: block; width: min(100%, 340px); height: auto; margin: 14px auto 0; overflow: visible; }
+.compass text {
+  fill: var(--muted); font: 600 13px var(--font); text-anchor: middle; dominant-baseline: central;
+}
+.ring { fill: none; stroke: var(--line); }
+.reach { fill: none; stroke: var(--accent-line); stroke-dasharray: 3 5; }
+.sector { fill: var(--accent-soft); stroke: var(--accent-line); }
+.home { fill: var(--strong); }
+.handle { cursor: grab; touch-action: none; outline: none; }
+.compass .dot { cursor: pointer; outline: none; }
+.handle .hit, .compass .dot .hit { fill: transparent; }
+.handle .knob { fill: var(--bg); stroke: var(--accent); stroke-width: 3; }
+.handle:focus-visible .knob { stroke: var(--focus); stroke-width: 5; }
+.compass .pt { fill: var(--edge); }
+.compass .on .pt { fill: var(--accent); }
+.compass .sel .pt, .compass .dot:focus-visible .pt { stroke: var(--strong); stroke-width: 2.5; }
+.count { margin: 10px 0 0; text-align: center; color: var(--strong); font-weight: 550; }
+.center { margin-inline: auto; text-align: center; }
+.why { margin-top: 14px; padding: 14px 16px; border-radius: var(--radius); background: var(--surface); }
+.why p { margin: 0; }
+#why-plane { color: var(--strong); font-weight: 550; }
+#why-plane:empty, #way-text:empty { display: none; }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.pair .ghost { min-height: 44px; padding: 6px 8px; font-size: 0.875rem; line-height: 1.25; }
+.pair.mid { max-width: 26rem; margin-inline: auto; }
+
+/* --- Rückmeldung: gespeichert, mit Zurücknehmen */
+.toast {
+  position: fixed; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); z-index: 20;
+  transform: translateX(-50%); display: flex; align-items: center; gap: 16px; width: max-content;
+  max-width: calc(100% - 24px); min-height: 52px; padding: 4px 18px; border-radius: var(--radius);
+  background: var(--strong); color: var(--bg); font-size: 0.9375rem; font-weight: 550;
+}
+.toast.bad { box-shadow: inset 5px 0 0 var(--bad); }
+.toast button {
+  min-height: 44px; margin-right: -10px; padding: 0 12px; border: 0; background: none; color: var(--bg);
+  font: inherit; font-weight: 700; text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer;
+}
 
 /* --- Speichern: unten am Bildschirm, solange das Formular zu sehen ist */
 .bar {
@@ -217,17 +280,6 @@ input[type="time"]:focus { outline: none; border-color: var(--focus); box-shadow
   background: oklch(0.155 0.012 215 / 0.92); border-top: 1px solid var(--line);
   backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
 }
-.status {
-  flex: 1 1 auto; min-width: 0; margin: 0; font-size: 0.9375rem; color: var(--muted); overflow-wrap: anywhere;
-  display: flex; align-items: center; gap: 8px;
-}
-.status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
-.status.dirty { color: var(--strong); }
-.status.dirty::before { background: var(--accent); }
-.status.good { color: var(--good); }
-.status.bad { color: var(--bad); }
-.status.bad::before { background: var(--bad); }
-.status.busy::before { background: var(--muted); }
 .save {
   flex: none; min-height: 48px; min-width: 8.5rem; margin: 0; padding: 0 22px;
   font: inherit; font-weight: 650; color: var(--on-accent);
@@ -271,10 +323,25 @@ input[type="time"]:focus { outline: none; border-color: var(--focus); box-shadow
   .form-page { max-width: 46rem; }
   .head { padding-top: 24px; }
   h1 { font-size: 1.875rem; }
+  .live.form-page { max-width: 60rem; }
+  .live .stage {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 0 28px; align-items: center;
+    padding-block: 14px;
+  }
+  #cap { margin: 0; }
+  .cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; align-items: start; }
+  .cols > .secs { margin-top: 28px; }
   .layouts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .layout-option { grid-template-columns: 1fr; padding: 8px; gap: 8px; }
   .layout-option img { max-width: none; }
   .layout-option span { text-align: left; padding: 0 4px 2px; }
+}
+
+/* Querformat am Telefon: Das Panel soll nicht den halben Schirm belegen */
+@media (max-height: 560px) {
+  .live .stage { position: static; }
+  html:has(.live) { scroll-padding-top: 0; }
+  .secs { scroll-margin-top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
