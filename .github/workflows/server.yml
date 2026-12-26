@@ -6,6 +6,9 @@ on:
     paths-ignore: ["firmware/**", "docs/**", "**.md"]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

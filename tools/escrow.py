@@ -77,8 +77,9 @@ def diff(before: dict[str, str], after: dict[str, str]) -> list[str]:
 
 
 def compile_lock(src: str, dst: str, cut: datetime) -> None:
-    subprocess.run(["uv", "pip", "compile", "--quiet", "--universal", "--python-version", PYTHON,
-                    "--generate-hashes", "--exclude-newer", stamp(cut),
+    # --upgrade: Ohne das übernimmt uv die Versionen, die schon in dst stehen, und es käme nie etwas Neues.
+    subprocess.run(["uv", "pip", "compile", "--quiet", "--upgrade", "--universal",
+                    "--python-version", PYTHON, "--generate-hashes", "--exclude-newer", stamp(cut),
                     "--custom-compile-command", "python3 tools/escrow.py", "-o", dst, src],
                    cwd=ROOT, check=True)
 
