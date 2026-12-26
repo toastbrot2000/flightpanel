@@ -2,6 +2,10 @@
 
 **An LED panel for your window that shows which plane you are looking at:** airline logo, route, aircraft type, altitude and minutes to landing. When nothing is in view, it cycles through departures and arrivals at the local airport, the next plane to come into view, a radar, weather, ISS passes and a few extras.
 
+![Photo of the real panel on a dark desk, loose cables included: Ryanair logo, STN to BER, B738, "landet in ~4 min" (landing in about 4 minutes)](docs/images/panel-photo.jpg)
+
+*The real thing on my desk, loose cables included: a Ryanair 737 from London Stansted, about 4 minutes before landing at BER.*
+
 > [!WARNING]
 > **A fully AI-written weekend project.** Every line of code and documentation was written by an AI (Claude). No support, no warranty. Rebuilding, borrowing from it and building on it is welcome, at your own risk.
 
@@ -103,7 +107,7 @@ Related open-source projects:
 - [Aviation Weather Center](https://aviationweather.gov) (NOAA), with NOAA's METAR files as fallback: weather
 - [CelesTrak](https://celestrak.org), with [tle.ivanstanojevic.me](https://tle.ivanstanojevic.me) as fallback: ISS orbital elements
 - [OurAirports](https://ourairports.com): airport data in `data/airports.json` (public domain)
-- Kiwi.com, FlightAware and Google: airline logos, fetched at runtime for personal use and not part of this repository. Airline names and logos are trademarks of their owners; "Demo Air" in the example images is made up.
+- Kiwi.com, FlightAware and Google: airline logos, fetched at runtime for personal use and not part of this repository. Airline names and logos are trademarks of their owners; "Demo Air" in the rendered example images is made up; the photo shows a real flight.
 
 **Libraries and tools:**
 

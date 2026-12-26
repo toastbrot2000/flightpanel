@@ -27,7 +27,7 @@ GitHub Actions builds the container on every push that touches the server and ru
 
 ## Reference images
 
-The images in `docs/images/` are rendered from fixed demo data by `tools/screenshots.py` and serve as reference frames. After changing anything visual, regenerate them in the container (so the container's fonts are used) and review the diff before committing:
+The images in `docs/images/` (except the photo `panel-photo.jpg`) are rendered from fixed demo data by `tools/screenshots.py` and serve as reference frames. After changing anything visual, regenerate them in the container (so the container's fonts are used) and review the diff before committing:
 
 ```bash
 docker compose run --rm -v "$PWD:/repo" -w /repo flightpanel python tools/screenshots.py
