@@ -1,39 +1,53 @@
-// Vorschauseite (web.py, GET /): das Bild alle 2 s neu, die Flugzeuge in der Nähe alle 5 s aus display.json, und
-// der Zustand oben (Live, Ruhezeit, alte Daten) aus /health am LAN-Port, sonst aus display.json. Eine Datei statt
+// Das Panel und die Flüge in der Nähe (GET /): das Bild alle 2 s neu, die Flugzeuge alle 3 s aus display.json, und
+// der Zustand oben (Live, Ruhezeit, alte Daten) aus /health am LAN-Port, sonst aus display.json. Mit
+// Einstellungsseite steht settings.js daneben: Es bekommt jedes Modell als Ereignis "model" (null: nicht abrufbar) und
+// sagt mit "look", welche Karte statt des Panels zu sehen sein soll (null: wieder das Panel). Eine Datei statt
 // eines Skripts in der Seite: Die Content-Security-Policy erlaubt nur Skripte vom Server selbst. Was aus ADS-B kommt
 // (Callsigns, Airlines, Typen), kommt nur als textContent auf die Seite, nie als HTML.
 "use strict";
 
 (() => {
   const FRAME_MS = 2000;
-  const MODEL_MS = 5000;
+  const MODEL_MS = 3000;
   const HEALTH_MS = 10000;
   const MAX_FLIGHTS = 8;
 
   // ------------------------------------------------------------------------------------------------ Bild --
   // Erst laden, dann tauschen: Das Bild flackert nicht und bleibt stehen, wenn ein Abruf scheitert.
   const img = document.getElementById("f");
-  const base = img.getAttribute("src");          // /frame.png?layout=…&card=…, wie die Seite es vorgibt
-  let loading = false;
-  setInterval(() => {
+  const base = img.getAttribute("src");          // /frame.png, auch mit ?layout=…&card=…, wie die Seite es vorgibt
+  let source = base;
+  let loading = null;
+  let catchUp = false;                           // zurück beim Panel: gleich nachsehen, was es zeigt
+  function frame() {
     if (document.hidden || loading) return;
-    loading = true;
     const next = new Image();
+    loading = next;
     next.onload = () => {
+      if (loading !== next) return;              // inzwischen soll etwas anderes zu sehen sein
       img.src = next.src;
-      loading = false;
+      loading = null;
+      if (catchUp) refresh();
+      catchUp = false;
     };
     next.onerror = () => {
-      loading = false;
+      if (loading === next) loading = null;
     };
-    next.src = base + "&t=" + Date.now();
-  }, FRAME_MS);
+    next.src = source + (source.includes("?") ? "&" : "?") + "t=" + Date.now();
+  }
+  setInterval(frame, FRAME_MS);
+  document.addEventListener("look", (event) => {
+    source = event.detail ? "/frame.png?card=" + encodeURIComponent(event.detail) : base;
+    catchUp = !event.detail;
+    loading = null;
+    frame();
+  });
 
   // --------------------------------------------------------------------------------------------- Zustand --
   const state = document.getElementById("s");
   const stateText = document.getElementById("s-text");
-  const live = state.dataset.mode === "live";    // Probeansicht und Beispielkarte sagen selbst, was sie sind
-  const health = state.dataset.health;           // nur am LAN-Port
+  const live = state && state.dataset.mode === "live";    // Probeansicht und Beispielkarte sagen selbst, was sie sind
+  const health = state && state.dataset.health;           // nur am LAN-Port
 
   function setState(mode, text) {
     if (!live) return;
@@ -160,9 +174,12 @@
     try {
       const response = await fetch("display.json", { cache: "no-store" });
       if (!response.ok) throw new Error("HTTP " + response.status);
-      show(await response.json());
+      const model = await response.json();
+      show(model);
+      document.dispatchEvent(new CustomEvent("model", { detail: model }));
     } catch (e) {
-      if (!list.children.length) empty.textContent = "Flugdaten gerade nicht abrufbar, neuer Versuch in 5 s.";
+      document.dispatchEvent(new CustomEvent("model", { detail: null }));
+      if (!list.children.length) empty.textContent = "Flugdaten gerade nicht abrufbar, neuer Versuch gleich.";
     }
   }
 

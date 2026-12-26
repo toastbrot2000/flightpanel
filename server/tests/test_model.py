@@ -154,6 +154,10 @@ def test_build_model_idle_fields():
     assert near["in"]["eta_s"] == m.upcoming_eta_s and near["in"]["status"] in (ARR, "DEP", "OVF")
     assert m.course_votes == 0 and m.landing_course == 249
     assert math.isfinite(m.upcoming_az)
+    around = {p["icao24"]: p for p in m.around}                 # für den Kompass: alle in der Luft, nahe zuerst
+    assert {"in", "em"} <= set(around) and "gr" not in around
+    assert [p["dist_km"] for p in m.around] == sorted(p["dist_km"] for p in m.around)
+    assert around["em"]["other"] is False
 
 
 def test_rare_flights_are_marked():

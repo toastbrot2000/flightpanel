@@ -7,7 +7,8 @@ den Schaltern in .env) ist es das Panel der geprüften Anmeldung (access.Gate); 
 make_public_app mit seiner Identitätsklasse aufzählt, und /health, /ok, /issues und /frame nicht. Jede Route meldet
 add() an und vermerkt sie samt Klasse (ROUTES).
 
-  GET  /                    Vorschauseite (lädt /frame.png alle 2 s neu)
+  GET  /                    das Panel (lädt /frame.png alle 2 s neu) und die Flüge in der Nähe, mit SETTINGS_PAGE=1
+                            samt Einstellungen (settings.py)
   GET  /panel/frame         Binär für den ESP32: [1, Helligkeit, Breite, Höhe] + RGB. ETag ist ein kurzer Hash der
                             Bytes, ein gleiches Bild kommt auf If-None-Match als 304 ohne Inhalt. Diagnose im Header
                             X-Panel (parse_diag). /frame ist dasselbe (ältere Firmware)
@@ -22,7 +23,7 @@ add() an und vermerkt sie samt Klasse (ROUTES).
   GET  /issues              gesammelte Auffälligkeiten (issues.py); POST /issues/clear leert
   GET  /stats               Statistik und Sammelalbum (stats.py)
   GET  /idle                Leerlauf-Karten: welche gerade etwas zu sagen haben, welche dran ist
-  GET  /settings            Einstellungsseite (settings.py), nur mit SETTINGS_PAGE=1; POST speichert
+  GET  /settings            Einrichtung, danach weiter zu / (settings.py), nur mit SETTINGS_PAGE=1; POST speichert
   GET  /static/<Name>       Skripte und Stile der Seiten: eine feste Liste von Dateien, nie ein Verzeichnis
 
 Der LAN-Port hat keine Anmeldung und gehört nur ins LAN. Darum (lan_guard):
@@ -55,7 +56,7 @@ from aiohttp import web
 from PIL import Image
 
 from .cards import ABOUT, GROUPS
-from .config import LAYOUT_NAMES, LAYOUTS, needs_setup, parse_layout
+from .config import LAYOUT_NAMES, LAYOUTS, parse_layout
 from .model import ARR, DEP, DisplayModel, Flight
 from .qr import setup_frame
 from .render import Renderer
@@ -140,14 +141,15 @@ def _by_group(cards) -> list[tuple[str, list]]:
     return list(groups.items())
 
 
-def page_top(title: str, current: str, settings: bool, extra: str = "") -> str:
-    """Kopf jeder Seite: Titel, Stile und Skripte (extra), die Marke und, mit Einstellungsseite, die zwei Reiter.
-    current: "/" oder "/settings"."""
-    tabs = ""
-    if settings:
-        tabs = '<nav class="tabs" aria-label="Seiten">' + "".join(
-            f'<a href="{path}"{" aria-current=\"page\"" if path == current else ""}>{name}</a>'
-            for path, name in (("/", "Live"), ("/settings", "Einstellungen"))) + "</nav>"
+def tech_links(links: tuple[str, ...]) -> str:
+    """Die Liste unter "Technik" im Fuß."""
+    return "".join(f'<li><a href="{html.escape(path)}">{html.escape(LINK_NAMES.get(path, path))}</a></li>'
+                   for path in links)
+
+
+def page_top(title: str, extra: str = "", link: tuple[str, str] | None = None) -> str:
+    """Kopf jeder Seite: Titel, Stile und Skripte (extra), die Marke und rechts ein Link (Adresse, Name)."""
+    tabs = (f'<nav class="tabs" aria-label="Seiten"><a href="{link[0]}">{link[1]}</a></nav>' if link else "")
     return (HEAD.format(title=html.escape(title), extra=extra)
             + f'<header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>'
               f'flightpanel</a>{tabs}</header>\n')
@@ -159,7 +161,7 @@ PREVIEW_HTML = """<main class="page live">
  height="192"></div>
 <p class="state" id="s" data-mode="{mode}" aria-live="polite"{health}><span class="dot" aria-hidden="true"></span><span
  id="s-text">{state}</span>{back}</p>
-{setup}</section>
+</section>
 <div class="columns">
 <section class="sky" aria-labelledby="sky-title">
 <div class="section-head"><h2 id="sky-title">In der Nähe</h2><p class="meta" id="sky-meta"></p></div>
@@ -170,7 +172,7 @@ PREVIEW_HTML = """<main class="page live">
 <section class="look" aria-labelledby="look-title">
 <h2 id="look-title">Ansicht ausprobieren</h2>
 <p class="hint">Nur hier in der Vorschau, das Panel selbst bleibt, wie es ist. Fliegt gerade nichts, mit
-Beispielflügen.{keep}</p>
+Beispielflügen.</p>
 <div class="segmented" role="group" aria-label="Aufteilung">{layouts}</div>
 <h3>Karten im Leerlauf</h3>
 <p class="hint">Was das Panel zeigt, wenn kein Flug zu sehen ist. Passt die Lage gerade nicht, mit Beispieldaten.</p>
@@ -252,7 +254,7 @@ def make_web_app(app: "App") -> web.Application:
     web_app = web.Application(middlewares=[lan_guard(app)], handler_args=HANDLER_ARGS)
     web_app[ROUTES] = {}
     web_app.on_response_prepare.append(security_headers)
-    links = LAN_LINKS + (("/settings",) if cfg.settings_page else ())
+    links = LAN_LINKS
     h = Handlers(app, lambda req: app.lan,
                  lambda origin, req: same_origin(origin, req) and lan_origin(origin, cfg.lan_hosts), links)
     add_panel_routes(web_app, h)
@@ -280,7 +282,7 @@ def make_public_app(app: "App", gate: "Gate") -> web.Application:
     web_app[ROUTES] = routes
     web_app.on_response_prepare.append(security_headers)
     origin = f"https://{cfg.public_host}"
-    links = PUBLIC_LINKS + (("/settings",) if cfg.settings_page else ())
+    links = PUBLIC_LINKS
     h = Handlers(app, _panel_of(app, gate), lambda o, req: o == origin, links, max_scale=PUBLIC_MAX_SCALE)
     for method, path, kind, handler in (
             ("GET", "/", EMAIL, h.index),                       # Vorschau, verlinkt nur das eigene Panel
@@ -498,6 +500,7 @@ class Handlers:
         self.origin_ok = origin_ok
         self.links = links
         self.max_scale = max_scale
+        self.page: Handler | None = None        # die Seite unter / mit SETTINGS_PAGE=1 (settings.SettingsPage)
 
     def panel(self, req: web.Request) -> "Panel":
         p = self.resolve(req)
@@ -569,7 +572,10 @@ class Handlers:
         return web.Response(body=p.renderer.png(img, scale, gap), content_type="image/png",
                             headers={"Cache-Control": "no-store"})
 
-    async def index(self, req: web.Request) -> web.Response:
+    async def index(self, req: web.Request) -> web.StreamResponse:
+        """Mit Einstellungsseite Panel, Flüge und Einstellungen in einem (settings.py), sonst die Vorschau."""
+        if self.page is not None:
+            return await self.page(req)
         p = self.panel(req)
         tried = self._layout(req)                   # ?layout=: eine Probeansicht, auch die eigene Aufteilung
         layout = tried or p.cfg.layout
@@ -577,7 +583,6 @@ class Handlers:
         if card not in p.idle.cards:
             card = ""
         esc = html.escape
-        settings = "/settings" in self.links
         if card:
             mode, state = "demo", f"Beispiel: Karte „{ABOUT.get(card, (card,))[0]}“"
         elif tried:
@@ -588,16 +593,13 @@ class Handlers:
         def current(on: bool) -> str:
             return ' aria-current="true"' if on else ""
 
-        page = page_top("flightpanel", "/", settings, '<script src="/static/preview.js" defer></script>\n')
+        page = page_top("flightpanel", '<script src="/static/preview.js" defer></script>\n')
         page += PREVIEW_HTML.format(
             # Probeansicht einer anderen Aufteilung: fliegt gerade nichts, mit den Beispielflügen statt der Uhr
             frame=esc(f"/frame.png?layout={layout}&card={card}" + ("&sample=auto" if mode == "demo" and not card
                                                                      else "")),
             mode=mode, state=esc(state), back='<a class="back" href="/">zurück zu Live</a>' if mode == "demo" else "",
             health=' data-health="/health"' if "/health" in self.links else "",
-            setup=('<a class="setup-link" href="/settings?setup=1">Panel einrichten</a>\n'
-                   if settings and needs_setup((self.app.db.panel_get(p.id) or {"settings": {}})["settings"]) else ""),
-            keep=" Dauerhaft unter Einstellungen, Erweitert." if settings else "",
             layouts="".join(f'<a class="seg" href="{esc(f"/?layout={x}")}"{current(x == layout)}>'
                             f'{esc(LAYOUT_NAMES[x])}</a>' for x in LAYOUTS),
             live=f'<a class="chip" href="{esc(f"/?layout={layout}")}"{current(not card)}>Live</a>',
@@ -606,13 +608,13 @@ class Handlers:
                               f'<a class="chip" href="{esc(f"/?layout={layout}&card={c.id}")}"'
                               f'{current(c.id == card)}>{esc(ABOUT.get(c.id, (c.id,))[0])}</a>' for c in cards)
                           + "</div>" for i, (g, cards) in enumerate(_by_group(p.idle.cards.values()))),
-            links="".join(f'<li><a href="{esc(path)}">{esc(LINK_NAMES.get(path, path))}</a></li>'
-                          for path in self.links if path != "/settings"))
+            links=tech_links(self.links))
         return web.Response(text=page, content_type="text/html", headers=NO_STORE)
 
     async def display(self, req: web.Request) -> web.Response:
         p = self.panel(req)
-        return web.Response(text=p.model.to_json(quiet=p.renderer.brightness(time.time()) == 0),
+        return web.Response(text=p.model.to_json(quiet=p.renderer.brightness(time.time()) == 0,
+                                                 showing={"setup": True} if p.setup_url else p.renderer.showing),
                             content_type="application/json", headers=NO_STORE)
 
     async def ok(self, req: web.Request) -> web.Response:

@@ -110,6 +110,8 @@ class Renderer:
         self._grid_cache: dict[int, Image.Image] = {}
         self.idle = idle if idle is not None else IdleScreen(cfg, CARDS, logos=logos)
         self.rotation = rotation if rotation is not None else Rotation()
+        # was das letzte Bild war: {"flight": icao24}, {"card": id} oder {} (dunkel); None: noch keins gerechnet
+        self.showing: dict[str, str] | None = None
 
     # ---------------------------------------------------------------- API --
     def render(self, model: DisplayModel, now: float, card: str | None = None) -> Image.Image:
@@ -122,23 +124,28 @@ class Renderer:
             self.idle.draw(img, model, now, f, force=card, preview=True)
             return img
         if model.alert and not model.stale and self.idle.enabled("alert"):
-            self.idle.draw(img, model, now, f, force="alert")
+            self._shows_card(self.idle.draw(img, model, now, f, force="alert"))
             return img
         if self.new_year(now):
-            self.idle.draw(img, model, now, 1.0, force="fireworks")     # braucht keine Flugdaten
+            self._shows_card(self.idle.draw(img, model, now, 1.0, force="fireworks"))     # braucht keine Flugdaten
             return img
         if model.empty or not model.flights:
-            self.idle.draw(img, model, now, f)
+            self._shows_card(self.idle.draw(img, model, now, f))
             return img
 
         if model.source not in ("none", "startup"):         # nicht die Beispielflüge der Webseite
             self.idle.active_at = now
         if self.cfg.layout == "B":
             self._layout_b(img, model, now, f)
+            self.showing = {"flight": model.flights[0].icao24}
             return img
         fl, page = self._pick(model, now)
         self.draw_flight(img, model, fl, page, f)
+        self.showing = {"flight": fl.icao24}
         return img
+
+    def _shows_card(self, cid: str | None) -> None:
+        self.showing = {"card": cid} if cid else {}
 
     def draw_flight(self, img: Image.Image, model: DisplayModel, fl: Flight, page: int, f: float) -> None:
         """Ein Flug in Layout C oder A; B zeigt einzelne Flüge wie C."""

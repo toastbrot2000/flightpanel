@@ -2,7 +2,7 @@
 Typen, Defaults, Karten-Schalter, Heimatflughafen."""
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 
@@ -39,8 +39,11 @@ def test_types_and_empty_values():
     assert c.max_alt_m == Config.max_alt_m                  # leer zählt wie nicht gesetzt
 
 
-def test_scan_radius_defaults_to_radius():
-    assert cfg(RADIUS_KM=25).scan_radius_km == 25
+def test_statistics_and_rare_aircraft_reach_80_km_unless_set():
+    """"Wie weit" gilt für Flüge; Statistik, Seltenes und Notfälle zählen ohne eigene Angabe von selbst weiter."""
+    assert cfg(RADIUS_KM=25).scan_radius_km == 80
+    assert cfg(RADIUS_KM=100).scan_radius_km == 100
+    assert cfg(RADIUS_KM=25, SCAN_RADIUS_KM=30).scan_radius_km == 30           # früher gesetzt: gilt weiter
     assert cfg(RADIUS_KM=25, SCAN_RADIUS_KM=80).fetch_radius_km == 80
 
 
@@ -161,7 +164,7 @@ def test_for_panel_with_a_problem_list_skips_what_does_not_fit():
     problems = []
     c = Config.for_panel(server, {"HOME_LAT": "95", "OLD_SETTING": "1", "VIEW_FROM": "45", "RADIUS_KM": "25",
                                   "CARD_PIGEON": "0"}, problems)
-    assert (c.home_lat, c.view_from, c.radius_km, c.scan_radius_km, c.cards_off) == (52.52, 45, 25, 25, {"pigeon"})
+    assert (c.home_lat, c.view_from, c.radius_km, c.scan_radius_km, c.cards_off) == (52.52, 45, 25, 80, {"pigeon"})
     assert dict(problems) == {"HOME_LAT": "HOME_LAT='95': erlaubt: -90 bis 90",
                               "OLD_SETTING": "OLD_SETTING: keine Panel-Einstellung"}
     with pytest.raises(ValueError, match="keine Panel-Einstellung: OLD_SETTING"):
@@ -372,10 +375,29 @@ def test_a_panel_may_have_no_airport():
 def test_without_airport_keys_a_panel_is_as_before():
     server = Config.from_env(env())
     same = Config.for_panel(server, {})
-    assert same == server and same.has_airport and same.region_key == "BER"
+    assert replace(same, home_alt_m=server.home_alt_m) == server and same.has_airport and same.region_key == "BER"
     by_env = {f.metadata["env"]: f for f in panel_fields()}
     assert {"AIRPORT", "RUNWAY", "CURFEW"} <= set(by_env)
     assert default_text(by_env["AIRPORT"]) == "" and default_text(by_env["RUNWAY"]) == ""
     assert default_text(by_env["CURFEW"]) == ""
     munich = Config.for_panel(server, {"HOME_LAT": "48.35", "HOME_LON": "11.79"}, remote=True)
     assert "BER" in too_far(server, munich)                                 # ohne eigenen Flughafen wie bisher
+
+
+def test_evening_starts_at_sunset_unless_day_hours_are_set():
+    c = Config.for_panel(make_cfg(), {"BRIGHTNESS_DAY": "90", "BRIGHTNESS_EVENING": "35", "QUIET_HOURS": "00:00-00:00"})
+
+    def at(month, hour):
+        return c.brightness(datetime(2026, month, 21, hour, tzinfo=UTC).timestamp())
+    assert (at(6, 12), at(6, 19), at(6, 23)) == (90, 90, 35)                   # Sommer: um 19 Uhr UTC noch Tag
+    assert (at(12, 12), at(12, 16)) == (90, 35)                                # Winter: am Nachmittag schon Abend
+    c = replace(c, day_hours=(0, 24 * 60 - 1))
+    assert at(12, 16) == 90
+
+
+def test_eye_level_is_estimated_from_the_airport_unless_set():
+    server = make_cfg()
+    assert Config.for_panel(server, {}).home_alt_m == server.airport_alt_m
+    assert Config.for_panel(server, {"HOME_ALT_M": "61.5"}).home_alt_m == 61.5
+    far = Config.for_panel(server, {"AIRPORT": "-", "HOME_LAT": "48.35", "HOME_LON": "11.79"})
+    assert far.home_alt_m > 300                                                # ohne Flughafen: wie der nächste

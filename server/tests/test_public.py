@@ -193,8 +193,8 @@ def test_a_browser_sees_the_preview_of_its_own_panel(tmp_path):
             html = await r.text()
             assert r.status == 200
             inline_free(html)
-            assert 'src="/frame.png?layout=B&amp;card="' in html                   # anna: LAYOUT=B
-            for link in ("/display.json", "/stats", "/idle", "/settings"):
+            assert 'src="/frame.png"' in html and 'name="layout-pick" value="B" checked>' in html    # anna: LAYOUT=B
+            for link in ("/display.json", "/stats", "/idle", "/settings?setup=1"):
                 assert f'href="{link}"' in html, link
             assert "/health" not in html and "/issues" not in html and "data-health" not in html
             assert not re.search(r'(?:href|src)="[^"]*(?:anna|ben|home)', html)     # keine Panel-Kennung in Adressen
@@ -245,7 +245,7 @@ def test_one_panel_never_reaches_another(tmp_path):
             anna, ben = app.panels["anna"], app.panels["ben"]
             ben.stats.day["aircraft"].add("3c0001")
             ben.model = replace(ben.model, source="nur-ben")
-            for path in ("/settings?all=1", "/settings?all=1&panel=ben", "/settings?all=1&id=ben"):
+            for path in ("/", "/?panel=ben", "/?id=ben", "/settings?all=1&panel=ben"):
                 text = await (await client.get(path, headers={**browser(), "X-Panel-Id": "ben"})).text()
                 assert 'value="111"' in text and 'value="222"' not in text, path
             stats = await (await client.get("/stats?panel=ben", headers=browser())).json()
