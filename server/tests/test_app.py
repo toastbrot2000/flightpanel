@@ -12,7 +12,7 @@ from dataclasses import replace
 import aiohttp
 import pytest
 from aiohttp import web
-from test_sources import response_error
+from test_sources import hosts_in, response_error
 
 from conftest import BER, DATA, FIXTURES, FakeAdsb, make_cfg, state
 from flightpanel import panels
@@ -661,7 +661,7 @@ def test_a_failing_opensky_request_leaves_no_position_in_log_or_issues(tmp_path,
             e = response_error("https://opensky-network.org/api/states/all?lamin=52.1234&lomin=13.0001")
             with caplog.at_level("WARNING"):
                 app._note_poll_error(e)
-            assert "opensky-network.org" in caplog.text and "52.1234" not in caplog.text
+            assert hosts_in(caplog.text) == {"opensky-network.org"} and "52.1234" not in caplog.text
             assert "52.1234" not in json.dumps(app.issues_report()) and app.issues.items
         finally:
             await app.session.close()
@@ -836,14 +836,14 @@ def test_only_the_lan_panels_esp32_counts_for_ok(tmp_path):
     asyncio.run(run())
 
 
-ELTERN = {"AIRPORT": "FMM", "RUNWAY": "240", "HOME_LAT": "48.09", "HOME_LON": "9.83", "RADIUS_KM": "40"}
+SUED = {"AIRPORT": "FMM", "RUNWAY": "240", "HOME_LAT": "47.73", "HOME_LON": "10.32", "RADIUS_KM": "40"}
 
 
 def test_two_regions_mean_two_fetches_and_their_own_airfield(tmp_path):
-    """Ein Panel in Biberach mit Flughafen FMM: ein eigener Abruf um sein Fenster (nicht ein Kreis über Berlin und
-    Biberach), eine eigene Landerichtung und ein eigenes METAR; fällt sein Abruf aus, bleibt Berlin frisch."""
+    """Ein Panel in Kempten mit Flughafen FMM: ein eigener Abruf um sein Fenster (nicht ein Kreis über Berlin und
+    Kempten), eine eigene Landerichtung und ein eigenes METAR; fällt sein Abruf aus, bleibt Berlin frisch."""
     shutil.copy(os.path.join(DATA, "airports.json"), tmp_path)
-    panel_rows(tmp_path, eltern=ELTERN)
+    panel_rows(tmp_path, sued=SUED)
     cfg = make_cfg(data_dir=str(tmp_path), metar=True, iss=False, logo_fetch=False, quiet_hours=(0, 0),
                    route_adsbim=False, track_origin=False)
     calls = []
@@ -864,24 +864,24 @@ def test_two_regions_mean_two_fetches_and_their_own_airfield(tmp_path):
             app.adsb = FakeAdsb()
             app.adsblol.fetch = fetch
             app.adsbfi.fetch = app.opensky.fetch = no_opensky
-            eltern, home = app.panels["eltern"], app.lan
-            assert eltern.off is None and eltern.cfg.local_airport_iata == "FMM"
-            assert eltern.airfield is not home.airfield and eltern.airfield.key == "course:FMM"
+            sued, home = app.panels["sued"], app.lan
+            assert sued.off is None and sued.cfg.local_airport_iata == "FMM"
+            assert sued.airfield is not home.airfield and sued.airfield.key == "course:FMM"
             assert home.airfield is app.airfield and home.airfield.key == "course:BER"
-            assert eltern.metar.station == "EDJA" and home.metar.station == "EDDB" and app.metar is home.metar
+            assert sued.metar.station == "EDJA" and home.metar.station == "EDDB" and app.metar is home.metar
             t = time.time()
             await app.poll_once(t)
             assert len(calls) == 2 and calls[0][:2] == (round(home.cfg.home_lat, 2), round(home.cfg.home_lon, 2))
-            assert calls[1] == (48.09, 9.83, 40) and app.counters["fetches"] == 2
-            assert not home.model.stale and not eltern.model.stale
+            assert calls[1] == (47.73, 10.32, 40) and app.counters["fetches"] == 2
+            assert not home.model.stale and not sued.model.stale
             health = app.health()
             assert set(health["metar"]) == {"EDDB", "EDJA"} and set(health["airfields"]) == {"BER", "FMM"}
             assert [r["key"] for r in health["source"]["regions"]] == ["BER", "FMM"]
-            assert health["panels"]["eltern"]["airport"] == "FMM" and health["panels"]["home"]["airport"] == "BER"
+            assert health["panels"]["sued"]["airport"] == "FMM" and health["panels"]["home"]["airport"] == "BER"
             fail.add("south")
             app.server_cfg = replace(app.server_cfg, stale_after=0, empty_after=0)   # sofort altern
             await app.poll_once(t + 2000)      # weit genug: ohne adsb.lol gelten die OpenSky-Abstände
-            assert len(calls) == 4 and not home.model.stale and eltern.model.stale    # nur Biberach dimmt
+            assert len(calls) == 4 and not home.model.stale and sued.model.stale    # nur Kempten dimmt
             assert app.last_model_ok == t + 2000 and app.counters["ok"] == 2
             assert app.opensky_interval() >= 2 * App(replace(cfg, data_dir=str(tmp_path)), env={}).poll_interval()
         finally:
@@ -894,7 +894,7 @@ def test_adsbfi_steps_in_first_and_opensky_serves_every_region(tmp_path):
     """adsb.lol erlaubt seit Dezember 2026 nur 500 Abrufe am Tag: Danach liefert adsb.fi, für jede Region. Fällt auch
     das aus, springt OpenSky ein, und zwar für jede Region, nicht nur für die erste."""
     shutil.copy(os.path.join(DATA, "airports.json"), tmp_path)
-    panel_rows(tmp_path, eltern=ELTERN)
+    panel_rows(tmp_path, sued=SUED)
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
                    route_adsbim=False, track_origin=False)
     fi, sky = [], []
@@ -923,7 +923,7 @@ def test_adsbfi_steps_in_first_and_opensky_serves_every_region(tmp_path):
             assert app.health()["source"]["active"] == "adsbfi"
             app.adsbfi.fetch = limited
             await app.poll_once(t + 20)
-            assert len(sky) == 2 and not app.panels["eltern"].model.stale
+            assert len(sky) == 2 and not app.panels["sued"].model.stale
             await app.poll_once(t + 40)
             assert len(sky) == 2                                        # das Budget von OpenSky gilt je Region
         finally:

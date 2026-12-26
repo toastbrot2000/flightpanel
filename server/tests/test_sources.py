@@ -3,6 +3,7 @@ wird nicht überrannt."""
 
 import asyncio
 import json
+import re
 
 import aiohttp
 import pytest
@@ -90,11 +91,11 @@ def test_adsbfi_speaks_the_same_format_at_most_once_per_second(monkeypatch):
 
     async def run():
         assert [s.callsign for s in await fi.fetch(52.4, 13.6, 80)] == ["DLH4T"]
-        assert await fi.fetch(48.09, 9.83, 40) == []
+        assert await fi.fetch(47.73, 10.32, 40) == []
 
     asyncio.run(run())
     assert urls == ["https://opendata.adsb.fi/api/v3/lat/52.4000/lon/13.6000/dist/44",
-                    "https://opendata.adsb.fi/api/v3/lat/48.0900/lon/9.8300/dist/22"]
+                    "https://opendata.adsb.fi/api/v3/lat/47.7300/lon/10.3200/dist/22"]
     assert len(slept) == 1 and 0.9 < slept[0] <= 1.1
     assert "52.4000" not in without_urls(f"Fehler bei {urls[0]}, nochmal")
 
@@ -117,12 +118,18 @@ def test_error_texts_name_the_server_but_not_the_request():
     assert error_text(TimeoutError()) == "TimeoutError"
 
 
+def hosts_in(text: str) -> set[str]:
+    """Die Server aller Adressen in einem Text, genau verglichen statt als Textstück gesucht."""
+    return {URL(u).host for u in re.findall(r"https?://[^\s'\"\\]+", text)}
+
+
 def test_issues_never_store_a_request_url(tmp_path):
     issues = Issues(make_db(tmp_path))
     issues.source_error("opensky", "400, url='https://opensky-network.org/api/states/all?lamin=52.1234'")
     issues.note("source_error", "adsblol", error="https://api.adsb.lol/v2/point/52.5200/13.4000/22")
     text = json.dumps(issues.report())
-    assert "52.1234" not in text and "52.5200" not in text and "opensky-network.org" in text
+    assert "52.1234" not in text and "52.5200" not in text
+    assert hosts_in(text) == {"opensky-network.org", "api.adsb.lol"}
 
 
 def test_issues_from_before_the_change_show_no_address_either(tmp_path):
@@ -140,7 +147,7 @@ def test_issues_from_before_the_change_show_no_address_either(tmp_path):
     text = json.dumps(issues.report())
     assert "52.1234" not in text and "13.0001" not in text    # die Zeile aus der Datenbank
     assert "52.5200" not in text and "13.4000" not in text    # der Eintrag aus der alten issues.json
-    assert "opensky-network.org" in text and "api.adsb.lol" in text
+    assert hosts_in(text) == {"opensky-network.org", "api.adsb.lol"}
 
 
 def test_a_connection_timeout_names_the_host_but_not_the_point_of_adsblol(caplog):
@@ -152,7 +159,8 @@ def test_a_connection_timeout_names_the_host_but_not_the_point_of_adsblol(caplog
     with caplog.at_level("INFO"), pytest.raises(aiohttp.ConnectionTimeoutError):
         asyncio.run(lol.fetch(52.4, 13.6, 80))
     assert len(session.timeouts) == 2 and "zweiter Versuch" in caplog.text
-    assert "52.4000" not in lol.last_error and "13.6000" not in lol.last_error and "api.adsb.lol" in lol.last_error
+    assert "52.4000" not in lol.last_error and "13.6000" not in lol.last_error
+    assert hosts_in(lol.last_error) == {"api.adsb.lol"}
     assert "52.4000" not in caplog.text and "13.6000" not in caplog.text
 
 
@@ -164,4 +172,4 @@ def test_a_connection_timeout_names_the_host_but_not_the_window_of_opensky():
     with pytest.raises(aiohttp.ConnectionTimeoutError):
         asyncio.run(sky.fetch((52.1234, 13.0001, 52.9, 13.9)))
     assert "52.1234" not in sky.last_error and "13.0001" not in sky.last_error
-    assert "opensky-network.org" in sky.last_error
+    assert hosts_in(sky.last_error) == {"opensky-network.org"}

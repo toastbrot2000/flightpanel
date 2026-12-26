@@ -9,6 +9,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
+from html.parser import HTMLParser
 from types import SimpleNamespace
 
 import pytest
@@ -180,17 +181,54 @@ async def lan(tmp_path, **kw):
         await app.session.close()
 
 
+class _Inline(HTMLParser):
+    """Sammelt, was die CSP (default-src 'self') nicht laufen ließe. Ein echter Parser statt eines Musters: Er kennt
+    auch <SCRIPT>, </script > und Attribute ohne Anführungszeichen."""
+
+    def __init__(self):
+        super().__init__()
+        self.tags, self.found, self.in_script = 0, [], False
+
+    def handle_starttag(self, tag, attrs):
+        self.tags += 1
+        self.in_script = tag == "script"
+        own = re.fullmatch(r"/static/[a-z]+\.js", dict(attrs).get("src") or "")
+        if tag == "style" or (tag == "script" and not own):
+            self.found.append(self.get_starttag_text())
+        for name, value in attrs:
+            if name == "style" or name.startswith("on") or "javascript:" in (value or "").lower():
+                self.found.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        self.in_script = False
+
+    def handle_data(self, data):
+        if self.in_script:                                  # nichts zwischen <script ...> und </script>
+            self.found.append(data)
+
+
+def inline_code(html: str) -> list[str]:
+    parser = _Inline()
+    parser.feed(html)
+    parser.close()
+    assert parser.tags
+    return parser.found
+
+
 def inline_free(html: str) -> None:
     """Kein Skript und kein Stil im HTML selbst: Die CSP (default-src 'self') ließe sie nicht laufen. Skripte und
     Stile kommen als Dateien (/static/...)."""
-    tags = re.findall(r"<[^>]*>", html)
-    assert tags
-    for tag in tags:
-        assert not re.match(r"<style\b", tag) and not re.search(r"\sstyle\s*=", tag), tag
-        assert not re.search(r"\son[a-z]+\s*=", tag) and "javascript:" not in tag, tag
-        if re.match(r"<script\b", tag):
-            assert re.search(r'\ssrc="/static/[a-z]+\.js"', tag), tag
-    assert not re.search(r"<script\b[^>]*>[^<]", html)          # nichts zwischen <script ...> und </script>
+    assert inline_code(html) == []
+
+
+@pytest.mark.parametrize(("html", "ok"), [
+    ('<p class="x">a</p><script src="/static/preview.js"></script>', True),
+    ('<script src="/static/preview.js">x()</script>', False), ("<SCRIPT>x()</SCRIPT >", False),
+    ('<script src="https://evil.example.com/x.js"></script>', False), ("<style>p{}</style>", False),
+    ("<p style='color:red'>", False), ("<p onclick=x()>", False), ('<a href="JavaScript:x()">', False),
+])
+def test_inline_code_is_found_however_it_is_written(html, ok):
+    assert (inline_code(html) == []) is ok
 
 
 @pytest.mark.parametrize(("host", "ok"), [
