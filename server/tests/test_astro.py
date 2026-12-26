@@ -237,7 +237,7 @@ def test_tiangong_orbit_is_plausible():
     """Ohne Fremdquelle: Breite gipfelt bei der Inklination (41,47°), Höhe 370-400 km, Umlauf 92-93 min."""
     from flightpanel.astro import Orbit, Tracker, parse_tles
     name, l1, l2 = next(s for s in parse_tles(_stations_text()) if "TIANHE" in s[0])
-    tr = Tracker(make_cfg(home_lat=48.09, home_lon=9.83), Orbit(name, (l1, l2)))
+    tr = Tracker(make_cfg(home_lat=47.73, home_lon=10.32), Orbit(name, (l1, l2)))
     epoch = tle_epoch(l1)
     pts = [tr.subpoint(epoch + i * 10) for i in range(0, 200 * 6)]
     assert 41.3 < max(p[0] for p in pts) < 41.7 and 370 < min(p[2] for p in pts) and max(p[2] for p in pts) < 400
@@ -297,7 +297,7 @@ def test_the_catalog_keeps_trains_and_a_tracker_follows_the_next_one(tmp_path):
     cat.year = 2026
     assert asyncio.run(cat.refresh()) and cat.last_error is None and len(cat.trains) == 1
     assert len(Catalog(db).trains) == 1 and Catalog(db).trains[0].n == 22        # gespeichert, wieder geladen
-    tr = TrainTracker(make_cfg(home_lat=48.09, home_lon=9.83), cat)
+    tr = TrainTracker(make_cfg(home_lat=47.73, home_lon=10.32), cat)
     assert tr.count == 22 and tr.usable(tle_epoch(tight[0][1]) + 3600)
     now = tle_epoch(tight[0][1]) + 3600
     for t in tr.trackers:
@@ -348,7 +348,7 @@ def test_the_bright_tracker_finds_the_passes_a_plain_tracker_finds():
     start = tle_epoch(cat.bright[0][1])
     found = 0
     for view in ((0, 360), (90, 200)):
-        cfg = make_cfg(home_lat=48.09, home_lon=9.83, view_from=view[0], view_to=view[1])
+        cfg = make_cfg(home_lat=47.73, home_lon=10.32, view_from=view[0], view_to=view[1])
         for day in range(0, 10):
             t = start + day * 86400
             want = [p for _, l1, l2 in cat.bright for p in Tracker(cfg, Orbit("x", (l1, l2))).compute_passes(t)

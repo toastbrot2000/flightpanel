@@ -36,3 +36,12 @@ def test_lock_changes_are_listed_for_the_commit_message():
     after = "aiohttp==3.14.3 \\\n    --hash=sha256:x\npillow==12.3.0 \\\n    --hash=sha256:z\nsgp4==2.25\n"
     assert escrow.diff(escrow.versions(before), escrow.versions(after)) == ["pillow 12.2.0 -> 12.3.0",
                                                                            "sgp4 - -> 2.25"]
+
+
+def test_a_lock_is_resolved_anew_and_not_kept(monkeypatch):
+    """uv übernimmt sonst die Versionen aus dem vorhandenen Lock: Der wöchentliche Lauf fände nie etwas."""
+    calls = []
+    monkeypatch.setattr(escrow.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+    escrow.compile_lock("a.txt", "a.lock", datetime(2026, 10, 4, 20, tzinfo=UTC))
+    assert "--upgrade" in calls[0]
+    assert calls[0][calls[0].index("--exclude-newer") + 1] == "2026-10-04T20:00:00Z"

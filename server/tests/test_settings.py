@@ -317,12 +317,12 @@ def test_a_new_panel_starts_with_the_setup_until_place_and_view_are_known(tmp_pa
                 return 'id="setup"' in text
             assert await is_setup("/settings") and not await is_setup("/settings?all=1")
             assert "Panel einrichten" in await (await client.get("/")).text()
-            app.db.panel_set_settings("home", {"HOME_LAT": "48.09", "HOME_LON": "9.83"})      # Betreiber hat vorgesorgt
+            app.db.panel_set_settings("home", {"HOME_LAT": "47.73", "HOME_LON": "10.32"})    # Betreiber hat vorgesorgt
             text = await (await client.get("/settings")).text()
-            assert 'data-place="1"' in text and 'data-view="0"' in text and "48.09" not in text
+            assert 'data-place="1"' in text and 'data-view="0"' in text and "47.73" not in text
             r = await save(client, {"VIEW_FROM": "0", "VIEW_TO": "360", "CARD_PIGEON": "0"})  # rundum, wie setup.js
             assert r.status == 200
-            assert stored(app) == {"HOME_LAT": "48.09", "HOME_LON": "9.83", "VIEW_FROM": "0", "VIEW_TO": "360",
+            assert stored(app) == {"HOME_LAT": "47.73", "HOME_LON": "10.32", "VIEW_FROM": "0", "VIEW_TO": "360",
                                    "CARD_PIGEON": "0"}
             assert not await is_setup("/settings") and await is_setup("/settings?setup=1")
             assert "Panel einrichten" not in await (await client.get("/")).text()

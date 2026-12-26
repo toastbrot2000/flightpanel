@@ -341,12 +341,12 @@ def test_lan_hosts_are_a_list_of_names():
 
 
 # ------------------------------------------------------------------------- Flughafen je Panel (Regionen) --
-BIBERACH = {"HOME_LAT": "48.09", "HOME_LON": "9.83"}       # 500 km von BER, 37 km von FMM
+KEMPTEN = {"HOME_LAT": "47.73", "HOME_LON": "10.32"}       # 560 km von BER, 29 km von FMM
 
 
 def test_a_panel_may_have_its_own_airport():
     server = Config.from_env(env())
-    fmm = Config.for_panel(server, {"AIRPORT": "fmm", "RUNWAY": "240", **BIBERACH})
+    fmm = Config.for_panel(server, {"AIRPORT": "fmm", "RUNWAY": "240", **KEMPTEN})
     assert (fmm.local_airport_iata, fmm.metar_station, fmm.runway_course) == ("FMM", "EDJA", 240)
     assert fmm.curfew_hours is None
     assert abs(fmm.airport_lat - 47.988) < 0.01 and abs(fmm.airport_lon - 10.238) < 0.01 and fmm.airport_alt_m == 633
@@ -365,9 +365,9 @@ def test_a_panel_may_have_its_own_airport():
 
 def test_a_panel_may_have_no_airport():
     server = Config.from_env(env())
-    none = Config.for_panel(server, {"AIRPORT": "-", **BIBERACH})
+    none = Config.for_panel(server, {"AIRPORT": "-", **KEMPTEN})
     assert not none.has_airport and none.local_airport_iata == "" and none.metar is False and none.metar_station == ""
-    assert (none.airport_lat, none.airport_lon) == (48.09, 9.83)
+    assert (none.airport_lat, none.airport_lon) == (47.73, 10.32)
     assert none.runway_course is None and none.curfew_hours is None
     assert too_far(server, none) is None and none.region_key not in ("BER", "")
 
