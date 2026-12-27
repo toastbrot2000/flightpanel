@@ -25,8 +25,8 @@ Up to `MAX_FLIGHTS` flights take turns, each with all its info pages, for at lea
 **Layouts** (`LAYOUT`): **C** logo on the left (32 × 32) and three lines on the right; **A** no logo, full width; **B** two flights, one line each. Without a logo, C shows a grey symbol in its place so text and sky dots don't jump: a plane for airlines, a light aircraft or helicopter for private aircraft.
 
 - Line 1: arrow (↓ landing, ↑ departure, → overflight) and airline. The arrow shows the status in colour (landing amber, departure green, overflight blue); the airline name is neutral grey so it stands apart from the logo.
-- Line 2: route, otherwise what the flight is (air rescue, police, light aircraft: from `airlines.json`, ADS-B category or registration), otherwise `?→BER` or `BER→?`; the aircraft type on the right.
-- Line 3 rotates (`INFO_PAGES`): minutes to landing, altitude and speed, distance and track, callsign.
+- Line 2: route with codes, or with `CITY_NAMES=1` with city names where they fit (`Mailand→BER`); without a route what the flight is (air rescue, police, light aircraft: from `airlines.json`, ADS-B category or registration), otherwise `?→BER` or `BER→?`; on the right the ICAO type code, if line 3 doesn't name the type.
+- Line 3 rotates (`INFO_PAGES`): minutes to landing, altitude and speed, distance and track, callsign; with `type` also the aircraft type in words (`Airbus A320neo`, from `planes.py`).
 
 **Sky dots:** when at least two of the shown aircraft are in the view field, a row of dots appears under the (then 28 × 28) logo, one per flight in reading order: the leftmost lands first. The dot of the flight on screen is lit. Rare types and VIP visits get a gold dot. The panel cycles through the flights in this order, and each keeps its full time even if one before it lands or leaves the view field.
 

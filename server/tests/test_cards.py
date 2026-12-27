@@ -329,6 +329,20 @@ def test_flight_without_logo_keeps_the_layout(tmp_path):
     assert a.crop(logo_area).tobytes() != b.crop(logo_area).tobytes()
 
 
+def test_aircraft_type_in_words_replaces_the_code():
+    from flightpanel import planes
+    from flightpanel.draw import FONT_SMALL
+    from flightpanel.render import info_pages, type_width
+
+    assert not [n for n in planes.NAMES.values() if FONT_SMALL.text_width(n) > 128 - LOGO_COL - 2]     # nie gekürzt
+    neo, odd = replace(fl(), actype="A20N"), replace(fl(), actype="ZZZZ")
+    assert info_pages(neo, which=("type",)) == ["Airbus A320neo"] and info_pages(odd, which=("type",)) == [""]
+    assert type_width(neo, "MUC→BER", 94, ("type", "alt")) == 0         # nichts doppelt
+    assert type_width(neo, "MUC→BER", 94, ("alt",)) > 0                  # ruhiger Modus: der Code bleibt
+    assert type_width(odd, "MUC→BER", 94, ("type",)) > 0                 # unbekannt: auch
+    assert "Airbus A320neo" not in info_pages(neo) and type_width(neo, "MUC→BER", 94, make_cfg().info_pages) > 0
+
+
 def test_private_planes_keep_layout_c_with_a_type_icon():
     """Privatflieger stehen in der Rotation wie Airlines, im selben Layout: Statt des
     Logos ein Symbol, Hubschrauber oder Kleinflugzeug. Text und Himmelspunkte bleiben,
@@ -346,6 +360,35 @@ def test_private_planes_keep_layout_c_with_a_type_icon():
 
 
 # ------------------------------------------------------------ ruhiger Modus --
+def test_route_with_city_names():
+    from flightpanel.config import INFO_PAGES, Config
+    from flightpanel.data import load_cities
+
+    cities = load_cities()
+    assert (cities["MUC"], cities["MXP"], cities["BSL"], cities["CFU"]) == ("München", "Mailand", "Basel", "Korfu")
+    r = _renderer(make_cfg(city_names=True, info_pages=INFO_PAGES))
+    r.cities = cities
+
+    def second(origin, dest, avail=94, **kw):
+        return r._second_line(replace(fl(), origin=origin, dest=dest, **kw), avail)
+
+    assert second("MXP", "BER") == "Mailand→BER" and second("BER", "MXP") == "BER→Mailand"
+    assert second("LHR", "WAW") == "LHR→WAW"                          # Städte nur in der großen Schrift
+    assert second("MXP", "") == "Mailand→?"                           # ehrliches Fragezeichen
+    assert second("LHR", "LGW") == "LHR→LGW"                          # zweimal London sagt nichts
+    assert second("ZZZ", "BER") == "ZZZ→BER"                          # Stadt unbekannt
+    assert second("LPA", "TFS") == "LPA→TFS"                          # zu lang: nie gekürzt, dann Codes
+    assert second("", "", status="ARR", label="") == "?→BER"
+    calm = {"info_pages": ("eta", "alt"), "city_names": True}   # der Typ steht nur in Zeile 2: er bleibt
+    r.cfg = make_cfg(**calm)
+    assert second("MUC", "BER", actype="A20N") == "MUC→BER" and second("MUC", "BER", actype="") == "München→BER"
+    assert second("ROM", "BER", actype="A320") == "ROM→BER" and second("FCO", "BER", actype="AN2") == "Rom→BER"
+    types = {"INFO_PAGES": "eta,type,alt"}                            # beides je Panel, ohne Angabe Codes
+    for stored, route in (({}, "MXP→BER"), (types, "MXP→BER"), ({"CITY_NAMES": "1", **types}, "Mailand→BER")):
+        r.cfg = Config.for_panel(make_cfg(), stored)
+        assert second("MXP", "BER") == route
+
+
 def test_calm_info_pages_and_rotation():
     from flightpanel.render import info_pages
 

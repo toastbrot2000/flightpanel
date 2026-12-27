@@ -105,7 +105,7 @@ ITEMS = (
         ("Spielereien", "Taube und Flugzeug, wenn gar nichts los ist.", ("pigeon", "plane")))),
 )
 SETUP_KEEPS = ("clock", "alert")        # schaltet die Einrichtung nicht mit ihrer Gruppe ab
-INFO_NAMES = {"eta": "Landezeit", "alt": "Höhe", "dist": "Entfernung", "callsign": "Flugnummer"}
+INFO_NAMES = {"eta": "Landezeit", "type": "Flugzeugtyp", "alt": "Höhe", "dist": "Entfernung", "callsign": "Flugnummer"}
 
 PAGE = """<main class="page live form-page">
 <form id="settings" action="/settings" method="post" novalidate data-state="{state}" data-defaults="{defaults}"

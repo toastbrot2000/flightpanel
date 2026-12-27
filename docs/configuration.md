@@ -116,7 +116,8 @@ docker compose exec flightpanel python3 -m flightpanel.panels set home VIEW_FROM
 | `CALM` | `0` | `1`: calm mode, see below |
 | `PAGE_SECONDS` | `4` | seconds per info page |
 | `FLIGHT_SECONDS` | `0` | minimum seconds per flight; 0 = each info page once |
-| `INFO_PAGES` | `eta,alt,dist,callsign` | info pages in order |
+| `INFO_PAGES` | `eta,alt,dist,callsign` | info pages in order; add `type` for the aircraft type in words (`Airbus A320neo`) instead of the type code (A20N) on line 2 |
+| `CITY_NAMES` | `0` | `1`: city names in the route when they fit (`Mailand→BER`, from `server/flightpanel/cities.json`); in layout C mostly only with `type` in `INFO_PAGES`, because the type code needs the space; `0`: always codes |
 | `BLINK` | `1` | `0`: nothing blinks except an emergency |
 | `IDLE_SECONDS` | `12` | seconds per idle card |
 | `IDLE_OFF` | `0` | `1` = the panel goes dark after `IDLE_OFF_MINUTES` without a flight, instead of cycling idle cards; a flight, an urgent card or a satellite pass (from 5 minutes before it starts) wakes it |

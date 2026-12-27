@@ -197,7 +197,8 @@ def test_panel_fields_carry_group_text_and_a_default_to_type_in():
     assert "POLL_INTERVAL" not in by_env and "WIDTH" not in by_env
     assert all(len(f.metadata["panel"]) == 2 and f.metadata["panel"][1] for f in panel_fields())
     assert default_text(by_env["QUIET_HOURS"]) == "00:00-06:30" and default_text(by_env["BLINK"]) == "1"
-    assert default_text(by_env["INFO_PAGES"]) == "eta,alt,dist,callsign" and default_text(by_env["HOME_LAT"]) == "52.52"
+    assert default_text(by_env["INFO_PAGES"]) == "eta,alt,dist,callsign"
+    assert default_text(by_env["HOME_LAT"]) == "52.52"
     assert is_panel_key("CARD_PIGEON") and not is_panel_key("CARD_") and not is_panel_key("TZ")
 
 

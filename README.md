@@ -108,12 +108,14 @@ Related open-source projects:
 - [Aviation Weather Center](https://aviationweather.gov) (NOAA), with NOAA's METAR files as fallback: weather
 - [CelesTrak](https://celestrak.org), with [tle.ivanstanojevic.me](https://tle.ivanstanojevic.me) as fallback: ISS orbital elements
 - [OurAirports](https://ourairports.com): airport data in `data/airports.json` (public domain)
+- [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data): city names in `server/flightpanel/cities.json` (public domain, CC0)
 - Kiwi.com, FlightAware and Google: airline logos, fetched at runtime for personal use and not part of this repository. Airline names and logos are trademarks of their owners; "Demo Air" in the rendered example images is made up; the photo shows a real flight.
 
 **Libraries and tools:**
 
 - Firmware: [ESP32-HUB75-MatrixPanel-DMA](https://github.com/mrcodetastic/ESP32-HUB75-MatrixPanel-DMA), [Adafruit GFX](https://github.com/adafruit/Adafruit-GFX-Library) and [Adafruit BusIO](https://github.com/adafruit/Adafruit_BusIO), [Arduino-ESP32](https://github.com/espressif/arduino-esp32) and ESP-IDF with mbedTLS, [QR Code generator](https://github.com/nayuki/QR-Code-generator) by Project Nayuki (shipped with ESP-IDF) for the Wi-Fi QR code, [PlatformIO](https://platformio.org) and, for the experimental 3.x build, [pioarduino](https://github.com/pioarduino/platform-espressif32), [Unity](https://github.com/ThrowTheSwitch/Unity) for host tests
 - Server: [aiohttp](https://github.com/aio-libs/aiohttp), [Pillow](https://python-pillow.org), [sgp4](https://pypi.org/project/sgp4/); pytest, ruff and uv for development; [cloudflared](https://github.com/cloudflare/cloudflared) for remote panels
+- Aircraft type names (`server/flightpanel/planes.py`): from [flightwall-mini](https://github.com/pbarcio/flightwall-mini) by pbarcio, MIT License
 - Font: [DejaVu Sans](https://dejavu-fonts.github.io) (regular and bold, under the DejaVu fonts license), installed in the container from Debian's `fonts-dejavu-core` and not bundled in this repository; the arrows are hand-drawn pixel patterns.
 
 ## License

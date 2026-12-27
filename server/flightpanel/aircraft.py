@@ -97,6 +97,16 @@ def second_line(origin: str, dest: str, status: str, label: str, local: str) -> 
     return ""
 
 
+def route_with_cities(origin: str, dest: str, local: str, cities: dict[str, str]) -> str:
+    """Die Strecke mit Städten statt Codes: MXP→BER wird "Mailand→BER". Der eigene Flughafen bleibt beim Code, den
+    kennt hier jeder. "", wenn es nichts auszuschreiben gibt. Die Idee stammt aus Glideslope von Sam Houghton
+    (github.com/SamHoughton/Glideslope) und flightportal (github.com/smartbutnot/flightportal)."""
+    names = [cities.get(code, code) if code != local else code for code in (origin, dest)]
+    if names == [origin, dest] or names[0] == names[1]:         # London→London sagt weniger als LHR→LGW
+        return ""
+    return f"{names[0] or '?'}→{names[1] or '?'}"
+
+
 def shown_elsewhere(callsign: str, *texts: str) -> bool:
     """Steht das Rufzeichen schon da (auch als Kennzeichen mit Bindestrich)?
     Dann fällt es aus den wechselnden Infoseiten."""

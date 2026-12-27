@@ -23,10 +23,11 @@ from datetime import datetime
 
 from PIL import Image
 
-from .aircraft import second_line, shown_elsewhere
+from . import planes
+from .aircraft import route_with_cities, second_line, shown_elsewhere
 from .cards import CARDS, fun
 from .colors import CLOCK, GOLD, INFO, MUTED, NAME, dim
-from .config import INFO_PAGES, Config
+from .config import DEFAULT_PAGES, Config
 from .draw import ROW1, ROW2, ROW3, STATUS_COLORS, headline, line, right, status_glyph
 from .fonts import FONT_BIG, FONT_MID, FONT_SMALL
 from .geo import kompass
@@ -56,16 +57,19 @@ def alt_text(f: Flight) -> str:
     return f"{(f.alt_ft // 100) * 100}ft"
 
 
-def info_pages(f: Flight, hide_callsign: bool = False, which: tuple[str, ...] = INFO_PAGES) -> list[str]:
+def info_pages(f: Flight, hide_callsign: bool = False, which: tuple[str, ...] = DEFAULT_PAGES) -> list[str]:
     """Die Zeilen, die unten durchwechseln (max. ~15 Zeichen bei 94 px), in der
-    Reihenfolge von which (INFO_PAGES in .env): eta "landet in ~7 min", alt Höhe und
-    Tempo, dist Entfernung, Richtung und Kurs, callsign. Fehlende Daten lassen die
-    Seite weg; das Rufzeichen auch, wenn es schon oben steht (nichts doppelt)."""
+    Reihenfolge von which (INFO_PAGES in .env): eta "landet in ~7 min", type der
+    Flugzeugtyp in Worten, wenn planes.py ihn kennt, alt Höhe und Tempo, dist
+    Entfernung, Richtung und Kurs, callsign. Fehlende Daten lassen die Seite weg;
+    das Rufzeichen auch, wenn es schon oben steht (nichts doppelt)."""
     pages: list[str] = []
     for page in which:
         if page == "eta" and f.land_eta_s is not None:
             pages.append("landet gleich" if f.land_eta_s < 60
                          else f"landet in ~{max(1, round(f.land_eta_s / 60))} min")
+        elif page == "type" and planes.name(f.actype):
+            pages.append(planes.name(f.actype))
         elif page == "alt" and f.alt_ft is not None:
             vr = "↑" if (f.vrate_fpm or 0) > 300 else "↓" if (f.vrate_fpm or 0) < -300 else ""
             spd = f" {f.speed_kt}kt" if f.speed_kt is not None else ""
@@ -85,12 +89,18 @@ def type_icon(fl: Flight, side: int) -> Image.Image:
     return helicopter_logo(side) if fl.rotorcraft else small_plane_logo(side)
 
 
-def type_width(fl: Flight, line2: str, avail: int) -> int:
-    """Platz für den Typ rechts in Zeile 2, oder 0, wenn er nicht neben die Zeile passt."""
-    if not fl.actype:
-        return 0
-    tw = FONT_MID.text_width(fl.actype) + 6
+def type_width(fl: Flight, line2: str, avail: int, pages: tuple[str, ...]) -> int:
+    """Platz für den Typcode rechts in Zeile 2, oder 0, wenn er nicht neben die Zeile passt oder der Typ unten in
+    Worten kommt (nichts doppelt)."""
+    tw = type_code_width(fl, pages)
     return tw if FONT_MID.text_width(line2) + tw <= avail else 0
+
+
+def type_code_width(fl: Flight, pages: tuple[str, ...]) -> int:
+    """So breit wäre der Typcode samt Abstand; 0, wenn es keinen gibt oder unten der Name kommt."""
+    if not fl.actype or ("type" in pages and planes.name(fl.actype)):
+        return 0
+    return FONT_MID.text_width(fl.actype) + 6
 
 
 @dataclass
@@ -104,8 +114,10 @@ class Rotation:
 
 class Renderer:
     def __init__(self, cfg: Config, logos: LogoStore, idle: IdleScreen | None = None,
-                 rotation: Rotation | None = None):
+                 rotation: Rotation | None = None, cities: dict[str, str] | None = None):
+        """cities: data.load_cities, für die Strecke mit Städten (CITY_NAMES)."""
         self.cfg = cfg
+        self.cities = cities or {}
         self.logos = logos
         self._grid_cache: dict[int, Image.Image] = {}
         self.idle = idle if idle is not None else IdleScreen(cfg, CARDS, logos=logos)
@@ -254,6 +266,17 @@ class Renderer:
         return len(dots) * DOT_PITCH - (DOT_PITCH - DOT) if dots else 0
 
     # ------------------------------------------------------------ Layouts --
+    def _second_line(self, fl: Flight, avail: int) -> str:
+        """Zeile 2: die Strecke mit Städten, wenn sie in der großen Schrift passt (auch neben dem Typcode), sonst mit
+        Codes: Kleine Schrift liest vom Sofa aus keiner. Ohne Strecke, was der Flug ist (aircraft.second_line)."""
+        local = self.cfg.local_airport_iata
+        if self.cfg.city_names:
+            route = route_with_cities(fl.origin, fl.dest, local, self.cities)
+            code = type_code_width(fl, self.cfg.info_pages)     # der Typ soll neben der Strecke stehen bleiben
+            if route and FONT_MID.text_width(route) + code <= avail:
+                return route
+        return second_line(fl.origin, fl.dest, fl.status, fl.label, local)
+
     def _layout_c(self, img: Image.Image, fl: Flight, page: int, logo: Image.Image | None, f: float,
                   dots=()) -> None:
         """logo None: ein graues Symbol, Flugzeug bei Airlines, sonst Kleinflugzeug oder Hubschrauber."""
@@ -275,8 +298,8 @@ class Renderer:
         headline(img, x0, ROW1, f"{status_glyph(fl.status)} {name}", NAME, f, avail, lead=STATUS_COLORS[fl.status])
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; rechtsbündig der Typ
-        route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
-        tw = type_width(fl, route, avail)
+        route = self._second_line(fl, avail)
+        tw = type_width(fl, route, avail, self.cfg.info_pages)
         line(img, x0, ROW2, route, INFO, f, avail - tw)
         if tw:
             right(img, FONT_MID, ROW2, fl.actype, MUTED, f)
@@ -303,8 +326,8 @@ class Renderer:
             right(img, FONT_BIG, ROW1, cs, NAME, f)
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; Typ rechts
-        route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
-        tw = type_width(fl, route, W)
+        route = self._second_line(fl, W)
+        tw = type_width(fl, route, W, self.cfg.info_pages)
         line(img, 0, ROW2, route, INFO, f, W - tw)
         if tw:
             right(img, FONT_MID, ROW2, fl.actype, MUTED, f)

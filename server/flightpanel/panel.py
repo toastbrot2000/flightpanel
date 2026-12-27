@@ -130,7 +130,8 @@ class Panel:
         self.idle = IdleScreen(cfg, CARDS, stats=self.stats, metar=self.metar, astro=self.sats, logos=app.logos,
                                names=app.names, airfield=self.airfield)
         self.renderer = Renderer(cfg, app.logos, idle=self.idle,
-                                 rotation=self.renderer.rotation if self.renderer is not None else None)
+                                 rotation=self.renderer.rotation if self.renderer is not None else None,
+                                 cities=app.cities)
 
     def _setup_url(self) -> str:
         """Die Einstellungsseite für ein Panel außer Haus, solange Standort oder Sichtfeld fehlt; sonst "". Das Panel
