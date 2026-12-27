@@ -43,7 +43,7 @@ from .issues import Issues, error_text
 from .logos import LogoStore, make_logo_store
 from .metar import MetarSource
 from .mock import mock_model
-from .model import State
+from .model import DisplayModel, State
 from .opensky import OpenSky
 from .origins import Origins
 from .panel import Panel, active_seconds, fetch_circle, fw_channel, regions, union_bbox
@@ -430,8 +430,8 @@ class App:
     async def _poll(self, t0: float, active: list[Panel] | None = None) -> None:
         """Die Panels, die gerade nicht ruhen (ohne Angabe: alle solchen), je Region (panel.regions) ein Abruf,
         nacheinander: Flugzeuge holen, je Panel das Modell bauen, je Flughafen einmal nachführen, je Panel die
-        Statistik. Fällt der Abruf einer Region aus, altern nur ihre Panels (_age_models); nur wenn keine Region
-        gelang, gilt der Durchgang als gescheitert (poll_once)."""
+        Statistik. Fällt der Abruf einer Region aus oder scheitert das Modell eines Panels, altern nur diese Panels
+        (_age_models); nur wenn kein einziges gelang, gilt der Durchgang als gescheitert (poll_once)."""
         if active is None:
             active = [p for p in self.panels.values() if p.active(t0)]
         if not active:
@@ -456,31 +456,42 @@ class App:
                     self._note_poll_error(e)
                     self._age_models(group, t0)
                     continue
-                ok += 1
                 states = self.squawks.confirmed(states, t0, self.refresh_period())
                 self.counters["fetches"] += 1
                 noted: set[str] = set()         # jede Auffälligkeit einmal je Abruf, nicht je Panel
+                built: list[Panel] = []
                 for p in group:
-                    af = p.airfield
-                    p.model = await build_model(p.cfg, states, self.adsb, self.names,
-                                                horizon_s=self.refresh_period(),
-                                                prev_course=af.landing_course if af else None, issues=self.issues,
-                                                route_files=self.route_files, origins=self.origins,
-                                                source=self.active_source,
-                                                recent=af.recent if af else None, rare=self.rare, noted=noted)
+                    try:
+                        p.model = await self._model(p, states, noted)
+                    except Exception as e:      # kostet nur dieses Panel den Abruf, nicht die übrigen
+                        failed.append(e)
+                        self._note_poll_error(e)
+                        self._age_models([p], t0)
+                        continue
                     p.last_ok = t0
-                self._observe_airfields(group, t0)
+                    built.append(p)
+                if not built:
+                    continue
+                ok += 1
+                self._observe_airfields(built, t0)
                 self.counters[self.active_source] += 1
-                for p in group:
+                for p in built:
                     await self._observe(p, states, t0)
                 log.info("%s: %d empfangen. %s. Nächster Abruf in %d s", self.active_source, len(states),
-                         "; ".join(_seen(p) for p in group), self.poll_interval())
+                         "; ".join(_seen(p) for p in built), self.poll_interval())
             if failed and not ok:
                 raise failed[0]
         for p in active:
             for f in p.model.flights:
                 if f.kind == "airline":
                     self.logos.ensure(f.airline_iata, f.airline_icao)   # holt fehlende Logos im Hintergrund
+
+    async def _model(self, p: Panel, states: list[State], noted: set[str]) -> DisplayModel:
+        af = p.airfield
+        return await build_model(p.cfg, states, self.adsb, self.names, horizon_s=self.refresh_period(),
+                                 prev_course=af.landing_course if af else None, issues=self.issues,
+                                 route_files=self.route_files, origins=self.origins, source=self.active_source,
+                                 recent=af.recent if af else None, rare=self.rare, noted=noted)
 
     def _observe_airfields(self, panels: list[Panel], t0: float) -> None:
         """Je Flughafen einmal nachführen (Landefolge, Abflüge, Landerichtung: in allen seinen Panels gleich) und

@@ -133,6 +133,21 @@ def test_normalize_like_the_lists():
     assert normalize("DEABC") is None and normalize("") is None
 
 
+def test_a_sightseeing_flight_does_not_come_from_its_destination():
+    """Start und Landung in BER mit demselben Callsign: "?→BER" statt "BER→BER"."""
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "BER", "origin_pos": list(BER)}
+
+    lat, lon = destination(BER[0], BER[1], 69, 15)
+    landing = state(cs="EZY1", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
+    f = asyncio.run(build_model(make_cfg(), [landing], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert f.seq == 1 and (f.origin, f.dest) == ("", "")
+    away = state(cs="EZY1", lat=lat, lon=lon, alt=1800, track=69, vrate=8)
+    f = asyncio.run(build_model(make_cfg(), [away], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert f.origin == "BER"
+
+
 def test_round_trip_takes_the_leg_the_plane_is_on():
     lat, lon = destination(BER[0], BER[1], 69, 20)                  # 20 km vor BER
     assert leg(state(lat=lat, lon=lon, alt=1200, track=249, vrate=-4)) == ("NCE", "BER")    # sinkt: landet

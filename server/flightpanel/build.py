@@ -331,7 +331,8 @@ class _Builder:
         # in Orly). Nur für Flüge mit Betreiber-Callsign; Landende enden hier.
         if not origin and self.origins is not None and callsign_airline(s.callsign):
             o = await self.origins.origin(s.icao24, s.callsign)
-            if o:
+            # Rundflug mit einem Callsign: Die Spur beginnt am eigenen Platz, "BER→BER" sagt nichts
+            if o and not (o["origin"] == cfg.local_airport_iata and s.icao24 in self.seq):
                 origin = o["origin"]
                 if not dest and s.icao24 in self.seq:
                     dest = cfg.local_airport_iata

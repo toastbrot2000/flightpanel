@@ -35,7 +35,7 @@ from .sun import SUN_HORIZON, sun_position
 log = logging.getLogger("config")
 
 # Gibt es nicht mehr: Variable -> was stattdessen
-REMOVED = {"IDLE_OFF": "CARD_<ID>=0 je Karte, z. B. CARD_PIGEON=0", "LOGO_URL": "LOGO_URLS",
+REMOVED = {"LOGO_URL": "LOGO_URLS",
            "ADSBIM": "ROUTE_FILES"}
 
 
@@ -430,6 +430,9 @@ class Config:
         Panel-Felder bleiben auf ihren Defaults (dafür: for_panel)."""
         env = os.environ if env is None else env
         values = _parse([f for f in fields(cls) if f.metadata.get("env") and not f.metadata.get("panel")], env)
+        old_cards = (env.get("IDLE_OFF") or "").strip()     # war einmal eine Liste von Karten, heute ein Schalter
+        if old_cards and old_cards.lower() not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
+            log.warning("IDLE_OFF=%s: Karten schaltet CARD_<ID>=0 ab, z. B. CARD_PIGEON=0", old_cards)
         for name, instead in REMOVED.items():
             if (env.get(name) or "").strip():
                 log.warning("%s gibt es nicht mehr und wird ignoriert; stattdessen %s", name, instead)
