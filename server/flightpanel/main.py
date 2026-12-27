@@ -39,6 +39,7 @@ from .cache import Cache
 from .config import Config, panel_settings_from_env, too_far
 from .data import load_airlines, load_airports, load_rare
 from .db import COPY, Aside, Db, db_path
+from .emergency import Squawks
 from .issues import Issues, error_text
 from .logos import LogoStore, make_logo_store
 from .metar import MetarSource
@@ -200,6 +201,7 @@ class App:
         # Zustand
         self.started = time.time()
         self.active_source = cfg.source         # woher der letzte Abruf kam
+        self.squawks = Squawks()                # Notfälle erst glauben, wenn zwei Abrufe sie melden
         self.community_failing = False
         self.opensky_last_try: dict[str, float] = {}     # je Region (Config.region_key)
         self.last_model_ok = 0.0                # letzter gelungener Abruf, für alle Panels
@@ -454,6 +456,7 @@ class App:
                     self._age_models(group, t0)
                     continue
                 ok += 1
+                states = self.squawks.confirmed(states, t0, self.refresh_period())
                 self.counters["fetches"] += 1
                 noted: set[str] = set()         # jede Auffälligkeit einmal je Abruf, nicht je Panel
                 for p in group:
