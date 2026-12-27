@@ -51,7 +51,7 @@ Rendered with demo data (`tools/screenshots.py`), in the same LED look as the br
 
 | Tier | Card | Shows | When |
 |---|---|---|---|
-| **0 Emergency** | `alert` | squawk and meaning, callsign, type, where, whether in view | squawk 7700/7600/7500 within the scan radius; ahead of everything, flights included |
+| **0 Emergency** | `alert` | squawk and meaning, callsign, type, where, whether in view | squawk 7700/7600/7500 within the scan radius, reported in two fetches in a row (a garbled reply is ignored); ahead of everything, flights included |
 | **1 In view** | flight (layout C/A/B) | airline or private aircraft (grey symbol without logo), route, type; rotating minutes to landing, altitude and speed, distance and track, callsign; sky dots in landing order | in the view field or entering it before the next fetch. If `MAX_FLIGHTS` isn't enough: arrivals and departures here before overflights, airlines first |
 | **2 Airport traffic** | `departures` | "↑ Abflug BER", runway; up to two flights with destination and taxiing / taking off / "2 min ago" | on the ground with a route from here (taxiing from 5 kt, taking off from 40 kt), or airborne below 3000 m, climbing, moving away, departed at most ~5 min ago |
 | | `arrivals` | "↓ Landung BER", runway; the next two with origin and minutes | in the landing sequence, landing within 15 minutes |

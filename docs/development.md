@@ -78,6 +78,7 @@ server/flightpanel/
   view.py        view field: direction, elevation, when an aircraft enters it
   airport.py     landing direction, landing sequence and time, departures
   airfield.py    what happens at the airport, shared by all panels
+  emergency.py   emergency squawks count from the second fetch on
   stats.py       daily statistics, collection album, rare aircraft, lulls
   panel.py       one panel (settings, model, renderer, statistics) and the shared fetch radius
   mock.py        fictional flights for MOCK=1
