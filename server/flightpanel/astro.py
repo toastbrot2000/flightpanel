@@ -455,8 +455,9 @@ class Tracker:
         return self._passes(start, hours, PASS_STEP_S, lambda t, st: self._visible(t, st))
 
     def view_passes(self, p: Pass) -> list[Pass]:
-        """Die Abschnitte eines Überflugs im Sichtfeld, jeder für sich ein Überflug."""
-        parts = self._passes(p.start, (p.end - p.start) / 3600 + 1e-6, VIEW_STEP_S,
+        """Die Abschnitte eines Überflugs im Sichtfeld, jeder für sich ein Überflug. Anfang und Ende von p liegen im
+        groben Raster, darum ein Schritt davon davor und danach."""
+        parts = self._passes(p.start - PASS_STEP_S, (p.end - p.start + 2 * PASS_STEP_S) / 3600, VIEW_STEP_S,
                              lambda t, st: self._visible(t, st) and self._in_view(st[0], st[1]))
         return [w for w in parts if w.end - w.start >= VIEW_MIN_S]
 
@@ -684,7 +685,7 @@ class BrightTracker:
                     continue
                 done = t + 20 * 60          # länger ist keiner dieser Satelliten am Himmel
                 for p in tr.compute_passes(t - BRIGHT_STEP_S, hours=21 / 60):
-                    if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None:
+                    if p.max_elev >= BRIGHT_MIN_ELEV:
                         out += [(w, label, tr) for w in tr.view_passes(p)]
         return sorted(out, key=lambda x: x[0].start)
 
