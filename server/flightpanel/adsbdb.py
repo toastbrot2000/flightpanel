@@ -3,8 +3,8 @@ Flugzeugtyp zur icao24, Betreibername zum ICAO-Code. Antworten im Cache (cache.p
 Routen 24 h, Flugzeuge und Betreiber 30 Tage.
 
 Die Routen sind pro Callsign gespeichert und oft alt: Airlines verwenden Callsigns
-für andere Strecken weiter. build.py prüft sie gegen die Position und fragt
-adsb.im zuerst."""
+für andere Strecken weiter. build.py prüft sie gegen die Position und nimmt
+die Streckenlisten (routes.py) zuerst."""
 
 import logging
 import re

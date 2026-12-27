@@ -35,7 +35,8 @@ from .sun import SUN_HORIZON, sun_position
 log = logging.getLogger("config")
 
 # Gibt es nicht mehr: Variable -> was stattdessen
-REMOVED = {"IDLE_OFF": "CARD_<ID>=0 je Karte, z. B. CARD_PIGEON=0", "LOGO_URL": "LOGO_URLS"}
+REMOVED = {"IDLE_OFF": "CARD_<ID>=0 je Karte, z. B. CARD_PIGEON=0", "LOGO_URL": "LOGO_URLS",
+           "ADSBIM": "ROUTE_FILES"}
 
 
 def _bool(s: str) -> bool:
@@ -333,8 +334,8 @@ class Config:
     adsblol_key: str = _env("ADSBLOL_KEY", "")              # mehr als 500 Abrufe am Tag, siehe adsblol.py
     opensky_client_id: str = _env("OPENSKY_CLIENT_ID", "")
     opensky_client_secret: str = _env("OPENSKY_CLIENT_SECRET", "")
-    # Routen: adsb.im zuerst, dann adsbdb; ohne Route der Abflughafen aus der Flugspur
-    route_adsbim: bool = _env("ADSBIM", True)
+    # Routen: offene Streckenlisten zuerst (routes.py), dann adsbdb; ohne Route der Abflughafen aus der Flugspur
+    route_files: bool = _env("ROUTE_FILES", True)
     track_origin: bool = _env("TRACK_ORIGIN", True)
     adsbdb_base: str = _env("ADSBDB_BASE", "https://api.adsbdb.com/v0")
 

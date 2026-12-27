@@ -29,7 +29,6 @@ from aiohttp import web
 
 from . import USER_AGENT
 from .adsbdb import AdsbDb
-from .adsbim import AdsbIm
 from .adsblol import AdsbFi, AdsbLol, Paused
 from .airfield import Airfield
 from .airlines import short_airline
@@ -48,6 +47,7 @@ from .model import State
 from .opensky import OpenSky
 from .origins import Origins
 from .panel import Panel, active_seconds, fetch_circle, fw_channel, regions, union_bbox
+from .routes import RouteFiles
 from .stats import Stats
 from .storage import read_json
 from .web import make_public_app, make_web_app
@@ -185,7 +185,8 @@ class App:
         self.adsbfi = AdsbFi(self.session)
         self.opensky = OpenSky(self.session, cfg.opensky_client_id, cfg.opensky_client_secret)
         self.adsb = AdsbDb(self.session, cfg.adsbdb_base, self.cache, self.issues)
-        self.adsbim = AdsbIm(self.session, self.cache, self.issues) if cfg.route_adsbim else None
+        self.route_files = (RouteFiles(self.session, self.cache, load_airports(data), self.issues)
+                            if cfg.route_files else None)
         self.origins = (Origins(self.session, self.cache, load_airports(data), self.issues,
                                 auth=None if self.opensky.anonymous else self.opensky.auth_headers)
                         if cfg.track_origin else None)
@@ -464,7 +465,8 @@ class App:
                     p.model = await build_model(p.cfg, states, self.adsb, self.names,
                                                 horizon_s=self.refresh_period(),
                                                 prev_course=af.landing_course if af else None, issues=self.issues,
-                                                adsbim=self.adsbim, origins=self.origins, source=self.active_source,
+                                                route_files=self.route_files, origins=self.origins,
+                                                source=self.active_source,
                                                 recent=af.recent if af else None, rare=self.rare, noted=noted)
                     p.last_ok = t0
                 self._observe_airfields(group, t0)
@@ -726,7 +728,7 @@ class App:
                 "last_error": self.opensky.last_error,
             },
             "adsbdb_last_error": self.adsb.last_error,
-            "adsbim_last_error": self.adsbim.last_error if self.adsbim else None,
+            "routes_last_error": self.route_files.last_error if self.route_files else None,
             "track_last_error": self.origins.last_error if self.origins else None,
             "cache_entries": len(self.cache),
             "issues": self.issues.report()["counts"],

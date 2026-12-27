@@ -38,7 +38,7 @@ Copy `.env.example` to `.env`; every setting is explained there. Missing or empt
 | `SOURCE` | `adsblol` | `adsblol`: adsb.lol, then adsb.fi (adsb.lol allows 500 requests per day and address), then OpenSky as fallbacks; `opensky`: OpenSky only |
 | `ADSBLOL_KEY` | empty | adsb.lol API key: 7200 requests a day for feeders, 1000 on request, instead of 500; sent to adsb.lol only |
 | `POLL_INTERVAL` | `20` | seconds between fetches (minimum 5) |
-| `ADSBIM`, `TRACK_ORIGIN` | `1`, `1` | routes from adsb.im before adsbdb; origin airport from the OpenSky track when no route is known |
+| `ROUTE_FILES`, `TRACK_ORIGIN` | `1`, `1` | routes from the open VRS route lists (one small file per airline from GitHub, once a day) before adsbdb; origin airport from the OpenSky track when no route is known |
 | `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | empty | OpenSky API client; anonymous gets 400 credits a day, with an account 4000 |
 | `ISS` | `1` | satellite orbit data from CelesTrak once a day (ISS, Tiangong, fresh Starlink trains, the brightest other satellites), for the `iss`, `tiangong`, `starlink` and `bright` cards |
 | `WIDTH`, `HEIGHT` | `128`, `32` | display size; must match the firmware (`firmware/include/config.h`), and the layouts assume 32 px height |
