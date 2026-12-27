@@ -89,6 +89,16 @@ def test_home_airport_from_airport_list():
         Config.from_env(env(LOCAL_AIRPORT_IATA="QQQ"))
 
 
+def test_a_new_card_stays_off_with_the_switch_it_joined():
+    from flightpanel.settings import _items, render
+    off = {"CARD_DEPARTURES": "0", "CARD_ARRIVALS": "0", "CARD_CURFEW": "0"}
+    assert "goaround" in Config.for_panel(Config(), off).cards_off
+    assert "goaround" not in Config.for_panel(Config(), {"CARD_DEPARTURES": "0"}).cards_off
+    assert "goaround" not in Config.for_panel(Config(), {**off, "CARD_GOAROUND": "1"}).cards_off
+    assert '"CARD_GOAROUND": "0"' in render(off, Config()).replace("&quot;", '"')
+    assert 'id="on-departures"' in _items(off)
+
+
 def test_brightness_schedule():
     c = Config(day_hours=(8 * 60, 19 * 60), quiet_hours=(23 * 60, 6 * 60 + 30), brightness_day=90,
                brightness_evening=35)

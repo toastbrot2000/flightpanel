@@ -501,7 +501,7 @@ class App:
             af = p.airfield
             if af is not None and id(af) not in seen:
                 seen.add(id(af))
-                af.observe(p.model, t0, states)
+                af.observe(p.model, t0, states, p.cfg.airport_alt_m)
         for p in panels:
             if p.model.flights or p.model.nearby:
                 p.last_traffic = t0

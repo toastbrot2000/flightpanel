@@ -230,6 +230,14 @@ def _text(v) -> str:
     return "" if v is None else str(v).strip()
 
 
+def with_new_cards(settings: Mapping[str, object]) -> dict[str, object]:
+    """Eine neue Karte teilt sich den Schalter mit älteren: Wer "Starts und Landungen" schon abgeschaltet hatte, bekommt
+    auch "goaround" nicht. Für for_panel und die Einstellungsseite; gespeichert wird nichts."""
+    if "CARD_GOAROUND" in settings or not all(card_off(settings.get(k)) for k in ("CARD_DEPARTURES", "CARD_ARRIVALS")):
+        return dict(settings)
+    return {**settings, "CARD_GOAROUND": "0"}
+
+
 def card_off(raw) -> bool:
     """Schaltet der Wert einer Zeile CARD_<ID> die Karte ab? Ja bei 0, false, aus und allem anderen, was kein Ja ist;
     leer oder nicht gesetzt heißt an. Für for_panel, die alte .env und die Einstellungsseite."""
@@ -482,6 +490,7 @@ class Config:
                             ", ".join(f"{_env_name(k)}={values[k]}" for k in kept))
             for k, v in CALM_PRESET.items():
                 values.setdefault(k, v)
+        settings = with_new_cards(settings)
         cards = [k for k in settings if k.startswith(CARD_PREFIX)]
         if cards:
             values["cards_off"] = frozenset(k[len(CARD_PREFIX):].lower() for k in cards if card_off(settings[k]))

@@ -56,6 +56,7 @@ from .config import (
     needs_setup,
     panel_fields,
     parse_layout,
+    with_new_cards,
 )
 from .panels import check, check_card
 from .web import NO_STORE, Handlers, add, add_static, page_top, read_static, tech_links
@@ -354,7 +355,7 @@ SETUP_SCRIPTS = (STYLE + '<script src="/static/location.js" defer></script>\n'
 def render(settings: Mapping[str, object], cfg: Config, remote: bool = False, links: tuple[str, ...] = ()) -> str:
     """Die Seite zu den gespeicherten Werten eines Panels (roh, wie sie in der Datenbank stehen). cfg: was für es
     gilt, für geschätzte Standardwerte. remote: ein weiteres Panel, mit der Grenze PANEL_MAX_RADIUS_KM."""
-    settings = {k.strip().upper(): v for k, v in settings.items()}
+    settings = with_new_cards({k.strip().upper(): v for k, v in settings.items()})
     if not _raw(settings.get("HOME_ALT_M")):
         est = {"HOME_ALT_M": f"{cfg.home_alt_m:g}"}
     else:
@@ -503,7 +504,7 @@ def render_setup(settings: Mapping[str, object]) -> str:
              if {"HOME_LAT", "HOME_LON"} <= have else
              "In Google Maps oder Apple Karten lange auf dein Haus tippen und die Koordinaten kopieren.")
     view = "Eine Richtung ist schon eingestellt. Stimmt sie, geh einfach weiter." if "VIEW_FROM" in have else ""
-    page = SETUP.format(place=place, view=view, dial=dial, themes=_themes(settings))
+    page = SETUP.format(place=place, view=view, dial=dial, themes=_themes(with_new_cards(settings)))
     page = page.replace('id="setup" class', f'id="setup" data-place="{int({"HOME_LAT", "HOME_LON"} <= have)}" '
                         f'data-view="{int("VIEW_FROM" in have)}" class', 1)
     return page_top("flightpanel · Einrichten", SETUP_SCRIPTS, ("/", "Zum Panel")) + page

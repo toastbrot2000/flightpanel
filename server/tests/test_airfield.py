@@ -140,5 +140,6 @@ def test_other_climbs_are_no_go_around(tmp_path):
     assert _run(tmp_path, *landed) is None
     assert _run(tmp_path, (0, 300, 900, -3.5, False), (20, None, 1200, 9, False)) is None      # noch weit weg
     assert _run(tmp_path, (0, 60, 300, 0, False), (20, None, 600, 9, False)) is None           # sank nicht
+    assert _run(tmp_path, (0, 60, 2500, -3, False), (40, None, 2700, 5, False)) is None        # überquert den Platz
     assert _run(tmp_path, (0, 60, 300, -3.5, False), (200, None, 700, 9, False)) is None       # zu lange her
 
