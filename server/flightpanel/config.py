@@ -80,6 +80,7 @@ def parse_layout(s: str) -> str:
 
 
 INFO_PAGES = ("eta", "type", "alt", "dist", "callsign")    # mögliche Infoseiten, siehe render.info_pages
+DEFAULT_PAGES = ("eta", "alt", "dist", "callsign")         # ohne type steht der Typcode (A20N) in Zeile 2
 
 
 def _pages(s: str) -> tuple[str, ...]:
@@ -356,7 +357,7 @@ class Config:
     flight_seconds: int = _env("FLIGHT_SECONDS", 0, _int(0, DAY_S),
                                panel=("Anzeige", "Sekunden je Flug mindestens; 0 = jede Infoseite einmal"),
                                ui=Ui("Zeit je Flug, mindestens", "Bei 0 zeigt das Panel jede Infoseite einmal.", "s"))
-    info_pages: tuple[str, ...] = _env("INFO_PAGES", INFO_PAGES, _pages,
+    info_pages: tuple[str, ...] = _env("INFO_PAGES", DEFAULT_PAGES, _pages,
                                        panel=("Anzeige", "Infoseiten der Reihe nach: eta, type, alt, dist, callsign"),
                                        ui=Ui("Infoseiten", "Was das Panel zu einem Flug nacheinander zeigt."))
     city_names: bool = _env("CITY_NAMES", False,

@@ -27,7 +27,7 @@ from . import planes
 from .aircraft import route_with_cities, second_line, shown_elsewhere
 from .cards import CARDS, fun
 from .colors import CLOCK, GOLD, INFO, MUTED, NAME, dim
-from .config import INFO_PAGES, Config
+from .config import DEFAULT_PAGES, Config
 from .draw import ROW1, ROW2, ROW3, STATUS_COLORS, headline, line, right, status_glyph
 from .fonts import FONT_BIG, FONT_MID, FONT_SMALL
 from .geo import kompass
@@ -57,7 +57,7 @@ def alt_text(f: Flight) -> str:
     return f"{(f.alt_ft // 100) * 100}ft"
 
 
-def info_pages(f: Flight, hide_callsign: bool = False, which: tuple[str, ...] = INFO_PAGES) -> list[str]:
+def info_pages(f: Flight, hide_callsign: bool = False, which: tuple[str, ...] = DEFAULT_PAGES) -> list[str]:
     """Die Zeilen, die unten durchwechseln (max. ~15 Zeichen bei 94 px), in der
     Reihenfolge von which (INFO_PAGES in .env): eta "landet in ~7 min", type der
     Flugzeugtyp in Worten, wenn planes.py ihn kennt, alt Höhe und Tempo, dist

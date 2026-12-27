@@ -340,6 +340,7 @@ def test_aircraft_type_in_words_replaces_the_code():
     assert type_width(neo, "MUC→BER", 94, ("type", "alt")) == 0         # nichts doppelt
     assert type_width(neo, "MUC→BER", 94, ("alt",)) > 0                  # ruhiger Modus: der Code bleibt
     assert type_width(odd, "MUC→BER", 94, ("type",)) > 0                 # unbekannt: auch
+    assert "Airbus A320neo" not in info_pages(neo) and type_width(neo, "MUC→BER", 94, make_cfg().info_pages) > 0
 
 
 def test_private_planes_keep_layout_c_with_a_type_icon():
@@ -360,12 +361,12 @@ def test_private_planes_keep_layout_c_with_a_type_icon():
 
 # ------------------------------------------------------------ ruhiger Modus --
 def test_route_with_city_names():
-    from flightpanel.config import Config
+    from flightpanel.config import INFO_PAGES, Config
     from flightpanel.data import load_cities
 
     cities = load_cities()
     assert (cities["MUC"], cities["MXP"], cities["BSL"], cities["CFU"]) == ("München", "Mailand", "Basel", "Korfu")
-    r = _renderer(make_cfg(city_names=True))
+    r = _renderer(make_cfg(city_names=True, info_pages=INFO_PAGES))
     r.cities = cities
 
     def second(origin, dest, avail=94, **kw):
@@ -382,9 +383,9 @@ def test_route_with_city_names():
     r.cfg = make_cfg(**calm)
     assert second("MUC", "BER", actype="A20N") == "MUC→BER" and second("MUC", "BER", actype="") == "München→BER"
     assert second("ROM", "BER", actype="A320") == "ROM→BER" and second("FCO", "BER", actype="AN2") == "Rom→BER"
-    server = make_cfg()                                               # je Panel, ohne Angabe Codes
-    for stored, route in (({}, "MXP→BER"), ({"CITY_NAMES": "0"}, "MXP→BER"), ({"CITY_NAMES": "1"}, "Mailand→BER")):
-        r.cfg = Config.for_panel(server, stored)
+    types = {"INFO_PAGES": "eta,type,alt"}                            # beides je Panel, ohne Angabe Codes
+    for stored, route in (({}, "MXP→BER"), (types, "MXP→BER"), ({"CITY_NAMES": "1", **types}, "Mailand→BER")):
+        r.cfg = Config.for_panel(make_cfg(), stored)
         assert second("MXP", "BER") == route
 
 
