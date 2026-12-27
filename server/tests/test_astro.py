@@ -323,7 +323,7 @@ def test_bright_satellites_are_picked_named_and_stored(tmp_path):
     cat = Catalog(db, session=_Session(_Answer(200, _stations_text()), _Answer(200, _visual_text())),
                   bright_url="https://celestrak.org/NORAD/elements/gp.php?GROUP=visual&FORMAT=TLE")
     assert asyncio.run(cat.refresh()) and cat.last_error is None
-    assert [b[0] for b in cat.bright] == ["Raketenstufe", "BlueBird"]
+    assert [b[0] for b in cat.bright] == ["Raketenrest", "BlueBird"]
     assert Catalog(db).bright == cat.bright
     cat.session = _Session(_Answer(200, _stations_text()), _Answer(503, "x"))       # Ausfall: die alten bleiben
     assert asyncio.run(cat.refresh()) and "(visual): HTTP 503" in cat.last_error and len(cat.bright) == 2
@@ -344,7 +344,7 @@ def test_the_bright_tracker_finds_the_passes_a_plain_tracker_finds():
     die im Sichtfeld."""
     from flightpanel.astro import BRIGHT_MIN_ELEV, BrightTracker, Tracker, parse_tles
     cat = Catalog()
-    cat.bright = [("Raketenstufe", l1, l2) for _, l1, l2 in parse_tles(_stations_text())]
+    cat.bright = [("Raketenrest", l1, l2) for _, l1, l2 in parse_tles(_stations_text())]
     start = tle_epoch(cat.bright[0][1])
     found = 0
     for view in ((0, 360), (90, 200)):
@@ -361,9 +361,29 @@ def test_the_bright_tracker_finds_the_passes_a_plain_tracker_finds():
                     az, el, _, lit = tr.state(s)
                     assert lit and (az - view[0]) % 360 <= cfg.view_span and el >= cfg.view_min_elev
                 if view == (0, 360):
-                    assert abs(p.max_time - w.max_time) <= 30 and abs(p.max_elev - w.max_elev) < 3
+                    assert abs(p.max_time - w.max_time) <= 30 and p.max_elev > w.max_elev - 0.1
             found += len(got)
     assert found > 0
+
+
+def test_an_old_list_gets_the_new_name_for_rocket_stages(tmp_path):
+    db = Db(str(tmp_path / "f.db"))
+    cat = Catalog(db)
+    cat.bright = [("Raketenstufe", "1", "2"), ("Envisat", "1", "2")]
+    cat._save()
+    assert [b[0] for b in Catalog(db).bright] == ["Raketenrest", "Envisat"]
+
+
+def test_a_high_pass_through_a_narrow_window_counts_to_the_second():
+    """Hoch oben dreht die Richtung schnell: Im 20-s-Raster blieb vom Fenster ein einziger Punkt."""
+    from flightpanel.astro import Pass, Tracker
+    tr = Tracker(make_cfg(view_from=90, view_to=130, view_min_elev=0, view_max_elev=90), Orbit())
+    tr._visible = lambda t, st: True
+    tr.state = lambda t: ((t * 3) % 360, 80, 500, True)         # 3 Grad je Sekunde: 13 s im Fenster
+    (w,) = tr.view_passes(Pass(0, 100, 80, 50, 0, 300, 40))
+    assert w.start == 30 and 42 <= w.end <= 44 and w.view_start == w.start
+    tr.state = lambda t: ((t * 6) % 360, 80, 500, True)         # 6 s: zu kurz
+    assert tr.view_passes(Pass(0, 50, 80, 50, 0, 300, 20)) == []
 
 
 def test_the_bright_tracker_names_the_next_one():

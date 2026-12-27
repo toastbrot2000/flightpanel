@@ -474,7 +474,7 @@ def test_bright_satellites_come_only_shortly_before_they_are_visible():
     t = ts(2026, 12, 27, 18, 0)
 
     class One:
-        label = "Raketenstufe"
+        label = "Raketenrest"
 
         def next_pass(self, now):
             return Pass(t, t + 180, 60, t + 90, 100, 170, t) if now <= t + 180 else None

@@ -47,6 +47,9 @@ SATS = {
 }
 
 
+WHAT_YOU_SEE = "Lichtpunkt, der zieht"    # ruhig, kein Verglühen ("Stern" liest sich in FONT_MID wie "Stem")
+
+
 def _tracker(cid: str, ctx: Ctx):
     """Der Tracker dieser Karte (ctx.astro: je Karten-id einer, panel.py); None ohne oder bei abgeschalteter Karte."""
     return ctx.astro.get(cid) if isinstance(ctx.astro, dict) else None
@@ -93,14 +96,19 @@ def sat_draw(cid: str, img, ctx, d, t_in, f):
     sprites.blit(img, sat.sprite, W - 8, 2, sat.pal, f)
     room = W - 10                                           # links vom Sprite
 
-    def head(s: str) -> None:                               # so groß, wie es passt (ISS groß, Raketenstufe klein)
+    def head(s: str) -> None:                               # so groß, wie es passt (ISS groß, Raketenrest kleiner)
         font = next((x for x in (FONT_BIG, FONT_MID) if x.text_width(s) <= room), FONT_SMALL)
         text(img, font, 0, ROW1, s, CYAN, f, room)
 
     if d["now"]:
         if ctx.blink_on:
             head(f"{d['label']} jetzt!")
-        text(img, FONT_MID, 0, ROW2, f"{kompass(d['az'])}, {d['el']:.0f}° hoch", INFO, f, W)
+        where = f"{kompass(d['az'])}, {d['el']:.0f}° hoch"
+        if cid == "bright":                                 # nur im Sichtfeld da: Platz für den Hinweis, was man sieht
+            text(img, FONT_MID, 0, ROW2, f"{where} {side_arrow(ctx, d['az'])}".strip(), INFO, f, W)
+            text(img, FONT_MID, 0, ROW3, WHAT_YOU_SEE, GOLD, f, W)
+            return
+        text(img, FONT_MID, 0, ROW2, where, INFO, f, W)
         if in_cone(ctx, d["az"], d["el"]):
             arrow = side_arrow(ctx, d["az"])
             text(img, FONT_MID, 0, ROW3, f"im Fenster {arrow}".strip(), GOLD, f, W)
@@ -113,7 +121,9 @@ def sat_draw(cid: str, img, ctx, d, t_in, f):
     else:
         text(img, FONT_MID, 0, ROW2, f"{kompass(p.az_start)} → {kompass(p.az_end)} · max {p.max_elev:.0f}°", INFO, f,
              W)
-    if p.view_start is not None:
+    if cid == "bright":
+        text(img, FONT_MID, 0, ROW3, WHAT_YOU_SEE, GOLD, f, W)
+    elif p.view_start is not None:
         text(img, FONT_MID, 0, ROW3, f"im Fenster ab {hhmm(p.view_start)}", GOLD, f, W)
     else:
         text(img, FONT_MID, 0, ROW3, f"{hhmm(p.start)}-{hhmm(p.end)}, nicht im Fenster", MUTED, f, W)
