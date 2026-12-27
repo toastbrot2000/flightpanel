@@ -55,17 +55,18 @@ class AdsbDb:
                     self.pause.rest()
                 elif r.status >= 500:
                     self.pause.failed(path)
-                else:                       # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
+                elif r.status >= 400:       # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
                     self.pause.worked()
                 if r.status == 404:
                     return None
                 r.raise_for_status()
                 j = await r.json()
+                self.pause.worked()         # erst jetzt: Manche schickt die Kopfzeilen und bleibt dann hängen
             self.last_error = None
             resp = j.get("response")
             return resp if isinstance(resp, dict | list) else None
         except Exception as e:
-            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError):
+            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError | aiohttp.ClientPayloadError):
                 self.pause.failed(path)
             self.last_error = error_text(e)
             log.warning("adsbdb %s: %s", path, self.last_error)

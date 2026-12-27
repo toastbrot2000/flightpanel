@@ -140,6 +140,18 @@ def test_a_silent_source_gets_a_break(tmp_path):
     assert len(session.timeouts) == 3
 
 
+def test_a_source_that_stalls_after_the_headers_gets_a_break_too(tmp_path):
+    class Stalled(Response):
+        async def json(self, content_type=None):
+            raise TimeoutError
+
+    session = Session(Stalled(200), Stalled(200), Stalled(200))
+    db = AdsbDb(session, "https://adsbdb", Cache(make_db(tmp_path)))
+    for callsign in ("DLH1", "DLH2", "DLH3", "DLH4"):
+        assert asyncio.run(db.route(callsign)) == {}
+    assert len(session.timeouts) == 3 and db.pause.active()
+
+
 def test_pause_grows_up_to_ten_minutes():
     p = Pause()
     p.failed("a")

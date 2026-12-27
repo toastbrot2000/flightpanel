@@ -88,7 +88,7 @@ class Origins:
                     self.pause.rest(min(24 * 3600, int(wait)) if wait.isascii() and wait.isdigit() else 0)
                 elif r.status >= 500:
                     self.pause.failed(icao24)
-                else:
+                elif r.status >= 400:
                     self.pause.worked()
                 if r.status == 404:
                     self.cache.set(key, {}, NEG_TTL)
@@ -96,9 +96,10 @@ class Origins:
                 if r.status >= 400:
                     raise RuntimeError(f"HTTP {r.status}")
                 track = await r.json(content_type=None)
+                self.pause.worked()
             self.last_error = None
         except Exception as e:
-            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError):
+            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError | aiohttp.ClientPayloadError):
                 self.pause.failed(icao24)
             self.last_error = error_text(e)
             log.warning("OpenSky-Spur %s: %s", callsign, self.last_error)
