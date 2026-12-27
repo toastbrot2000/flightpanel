@@ -360,11 +360,12 @@ def test_private_planes_keep_layout_c_with_a_type_icon():
 
 # ------------------------------------------------------------ ruhiger Modus --
 def test_route_with_city_names():
+    from flightpanel.config import Config
     from flightpanel.data import load_cities
 
     cities = load_cities()
     assert (cities["MUC"], cities["MXP"], cities["BSL"], cities["CFU"]) == ("München", "Mailand", "Basel", "Korfu")
-    r = _renderer(make_cfg())
+    r = _renderer(make_cfg(city_names=True))
     r.cities = cities
 
     def second(origin, dest, avail=94, **kw):
@@ -377,12 +378,14 @@ def test_route_with_city_names():
     assert second("ZZZ", "BER") == "ZZZ→BER"                          # Stadt unbekannt
     assert second("LPA", "TFS") == "LPA→TFS"                          # zu lang: nie gekürzt, dann Codes
     assert second("", "", status="ARR", label="") == "?→BER"
-    calm = {"info_pages": ("eta", "alt")}                             # der Typ steht nur in Zeile 2: er bleibt
+    calm = {"info_pages": ("eta", "alt"), "city_names": True}   # der Typ steht nur in Zeile 2: er bleibt
     r.cfg = make_cfg(**calm)
     assert second("MUC", "BER", actype="A20N") == "MUC→BER" and second("MUC", "BER", actype="") == "München→BER"
     assert second("ROM", "BER", actype="A320") == "ROM→BER" and second("FCO", "BER", actype="AN2") == "Rom→BER"
-    r.cfg = make_cfg(city_names=False)
-    assert second("MXP", "BER") == "MXP→BER"
+    server = make_cfg()                                               # je Panel, ohne Angabe Codes
+    for stored, route in (({}, "MXP→BER"), ({"CITY_NAMES": "0"}, "MXP→BER"), ({"CITY_NAMES": "1"}, "Mailand→BER")):
+        r.cfg = Config.for_panel(server, stored)
+        assert second("MXP", "BER") == route
 
 
 def test_calm_info_pages_and_rotation():
