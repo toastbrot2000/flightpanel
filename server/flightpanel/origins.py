@@ -87,7 +87,7 @@ class Origins:
                     wait = r.headers.get("X-Rate-Limit-Retry-After-Seconds", "")
                     self.pause.failed(min(24 * 3600, int(wait)) if wait.isascii() and wait.isdigit() else 0)
                 elif r.status >= 500:
-                    self.pause.failed()
+                    self.pause.server_error(icao24)
                 else:
                     self.pause.worked()
                 if r.status == 404:

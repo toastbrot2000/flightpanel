@@ -51,10 +51,12 @@ class AdsbDb:
             raise RuntimeError("adsbdb in Pause")
         try:
             async with self.session.get(f"{self.base}/{path}", timeout=aiohttp.ClientTimeout(total=10)) as r:
-                if r.status < 500 and r.status != 429:      # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
-                    self.pause.worked()
-                else:
+                if r.status == 429:
                     self.pause.failed()
+                elif r.status >= 500:
+                    self.pause.server_error(path)
+                else:                       # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
+                    self.pause.worked()
                 if r.status == 404:
                     return None
                 r.raise_for_status()

@@ -310,6 +310,12 @@ class Stats:
         self.dirty = True
         return new
 
+    def unnamed(self, states: list[State]) -> list[str]:
+        """Unbekannte Betreiber am Himmel, die im Album noch nur ihren Code als Namen haben: Die Quelle antwortete
+        nicht, als sie neu waren."""
+        codes = {callsign_airline(s.callsign) for s in states}
+        return sorted(c for c in codes if c in self.dex and not self.dex[c]["known"] and self.dex[c]["name"] == c)
+
     def set_name(self, key: str, name: str) -> None:
         """Namen für einen unbekannten Betreiber nachtragen (aus adsbdb)."""
         if key in self.dex and name and not self.dex[key]["known"]:

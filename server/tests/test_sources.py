@@ -148,6 +148,18 @@ def test_pause_grows_up_to_ten_minutes():
     assert p.until - time.time() <= 60
 
 
+def test_one_poisoned_question_does_not_pause_the_source():
+    p = Pause()
+    for _ in range(3):
+        p.server_error("callsign/XYZ1")
+    assert not p.active()
+    p.worked()
+    p.server_error("callsign/XYZ1")
+    assert not p.active()
+    p.server_error("callsign/DLH1")
+    assert p.active()
+
+
 def test_an_empty_answer_is_an_error_in_health():
     lol = AdsbLol(Session(Response(200, None)))
     with pytest.raises(RuntimeError, match="leere Antwort"):
