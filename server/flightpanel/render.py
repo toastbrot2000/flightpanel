@@ -267,13 +267,13 @@ class Renderer:
 
     # ------------------------------------------------------------ Layouts --
     def _second_line(self, fl: Flight, avail: int) -> str:
-        """Zeile 2: die Strecke mit Städten, wenn sie ungekürzt passt (auch neben dem Typcode), sonst mit Codes; ohne
-        Strecke, was der Flug ist (aircraft.second_line)."""
+        """Zeile 2: die Strecke mit Städten, wenn sie in der großen Schrift passt (auch neben dem Typcode), sonst mit
+        Codes: Kleine Schrift liest vom Sofa aus keiner. Ohne Strecke, was der Flug ist (aircraft.second_line)."""
         local = self.cfg.local_airport_iata
         if self.cfg.city_names:
             route = route_with_cities(fl.origin, fl.dest, local, self.cities)
             code = type_code_width(fl, self.cfg.info_pages)     # der Typ soll neben der Strecke stehen bleiben
-            if route and (FONT_MID.text_width(route) + code if code else FONT_SMALL.text_width(route)) <= avail:
+            if route and FONT_MID.text_width(route) + code <= avail:
                 return route
         return second_line(fl.origin, fl.dest, fl.status, fl.label, local)
 
