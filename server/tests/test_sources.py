@@ -4,6 +4,7 @@ wird nicht überrannt."""
 import asyncio
 import json
 import re
+import time
 
 import aiohttp
 import pytest
@@ -11,7 +12,7 @@ from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
 from conftest import make_db
-from flightpanel.adsblol import AdsbFi, AdsbLol
+from flightpanel.adsblol import AdsbFi, AdsbLol, retry_after
 from flightpanel.issues import Issues, error_text, without_urls
 from flightpanel.opensky import OpenSky
 
@@ -19,8 +20,8 @@ AC = {"hex": "3c6444", "flight": "DLH4T   ", "lat": 52.4, "lon": 13.6, "alt_baro
 
 
 class Response:
-    def __init__(self, status, body=None):
-        self.status, self.body = status, body
+    def __init__(self, status, body=None, headers=None):
+        self.status, self.body, self.headers = status, body, headers or {}
 
     async def json(self, content_type=None):
         return self.body
@@ -71,6 +72,34 @@ def test_adsblol_rate_limit_is_not_retried():
     with pytest.raises(RuntimeError, match="429"):
         asyncio.run(lol.fetch(52.4, 13.6, 80))
     assert len(session.timeouts) == 1 and lol.backoff_until > 0
+
+
+def test_adsblol_waits_as_long_as_the_server_asks():
+    """429 mit Retry-After: so lange Pause, höchstens eine Stunde; kürzer als die eigene Pause zählt nicht."""
+    for header, pause in (("1800", 1800), ("50000", 3600), ("5", 60), ("bald", 60)):
+        lol = AdsbLol(Session(Response(429, headers={"Retry-After": header})))
+        before = time.time()
+        with pytest.raises(RuntimeError, match=f"Pause {pause} s"):
+            asyncio.run(lol.fetch(52.4, 13.6, 80))
+        assert 0 <= lol.backoff_until - before - pause < 5
+    assert retry_after(None) == 0 and retry_after("-5") == 0
+
+
+def test_only_adsblol_gets_the_key():
+    sent = []
+
+    class Keys(Session):
+        def get(self, url, headers=None, **kw):
+            sent.append((headers, kw.pop("allow_redirects", True)))
+            return super().get(url, **kw)
+
+    for source in (AdsbLol(Keys(Response(200, {"ac": []})), "geheim"), AdsbLol(Keys(Response(200, {"ac": []}))),
+                   AdsbFi(Keys(Response(200, {"ac": []})))):
+        asyncio.run(source.fetch(52.4, 13.6, 80))
+    # mit Schlüssel keine Umleitung: aiohttp schickte ihn sonst an den fremden Server mit
+    assert sent == [({"x-api-key": "geheim"}, False), (None, True), (None, True)]
+    with pytest.raises(RuntimeError, match="HTTP 302"):
+        asyncio.run(AdsbLol(Keys(Response(302)), "geheim").fetch(52.4, 13.6, 80))
 
 
 def test_adsbfi_speaks_the_same_format_at_most_once_per_second(monkeypatch):
