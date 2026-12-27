@@ -29,6 +29,7 @@ class State:
     category: str = ""      # ADS-B-Kategorie, nur von adsb.lol (A7 = Hubschrauber)
     squawk: str = ""        # Transpondercode, 7700/7600/7500 = Notfall
     registration: str = ""  # Kennzeichen, nur von adsb.lol
+    military: bool = False  # laut Flugzeugdatenbank militärisch, nur von adsb.lol und adsb.fi
 
     @property
     def alt_m(self) -> float | None:

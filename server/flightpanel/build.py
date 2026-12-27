@@ -14,7 +14,15 @@
 import logging
 
 from .aircraft import aircraft_class, describe, registration
-from .airlines import AIRLINER_CATEGORIES, callsign_airline, is_airline, note_operator, route_plausible, short_airline
+from .airlines import (
+    AIRLINER_CATEGORIES,
+    callsign_airline,
+    is_airline,
+    note_operator,
+    route_plausible,
+    short_airline,
+    unknown_military,
+)
 from .airport import (
     APPROACH_AREA_KM,
     DEP_AIR_KM,
@@ -173,7 +181,7 @@ def _around(cfg: Config, states: list[State], names: dict[str, dict]) -> list[di
             out.append({"callsign": s.callsign or s.icao24.upper(), "icao24": s.icao24, "az": round(v.az) % 360,
                         "elev": round(v.elev, 1), "dist_km": round(v.dist_km, 1),
                         "alt_m": round(s.baro_alt_m) if s.baro_alt_m is not None else None,
-                        "other": not is_airline(s.callsign, {}, names, s.category)})
+                        "other": not is_airline(s.callsign, {}, names, s.category, s.military)})
     return sorted(out, key=lambda p: p["dist_km"])[:AROUND_MAX]
 
 
@@ -281,7 +289,7 @@ class _Builder:
     def note(self, s: State, route: dict) -> bool:
         """Airline oder nicht; unbekannte oder anders benannte Betreiber einmal pro
         Abruf nach /issues (Kandidaten für airlines.json)."""
-        airline = is_airline(s.callsign, route, self.names, s.category)
+        airline = is_airline(s.callsign, route, self.names, s.category, s.military)
         if self.issues is not None and self._once(s.icao24):
             note_operator(self.issues, s, route, self.names, airline)
         return airline
@@ -301,7 +309,7 @@ class _Builder:
 
         s, v, p = min(coming, key=rank)
         route = await self.route_for(s)
-        airline = is_airline(s.callsign, route, self.names, s.category)
+        airline = is_airline(s.callsign, route, self.names, s.category, s.military)
         if airline or self.cfg.show_other:
             model.upcoming = await self.flight(s, v, 0, route, airline, note=False)
             model.upcoming_eta_s, model.upcoming_az, model.upcoming_via = round(p[0]), round(p[1]), p[2]
@@ -346,7 +354,7 @@ class _Builder:
         if airline:
             name, label = short_airline(route.get("airline", "") or ac.get("operator", ""), airline_icao, names), ""
         else:
-            name, label = describe(s.callsign, s.category, s.registration, names)
+            name, label = describe(s.callsign, s.category, s.registration, names, s.military)
             if name == s.callsign and route.get("airline"):
                 name = short_airline(route["airline"], airline_icao, names)   # Betreiber statt Rufzeichen
         f = Flight(
@@ -371,7 +379,8 @@ class _Builder:
             label=label,
             rotorcraft=aircraft_class(s.category, s.registration or registration(s.callsign)) == "Hubschrauber",
             land_eta_s=round(self.etas[s.icao24]) if s.icao24 in self.etas else None,
-            rare=bool(rare_match(self.rare, s.callsign, s.actype or ac.get("type", ""))[0]),
+            rare=bool(rare_match(self.rare, s.callsign, s.actype or ac.get("type", ""),
+                                 unknown_military(s.callsign, s.military, names))[0]),
         )
         if f.seq is not None and f.status != ARR:
             f.status = ARR          # in der Landefolge, auch wenn die Route nichts sagt

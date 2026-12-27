@@ -65,13 +65,15 @@ def aircraft_class(category: str, reg: str) -> str:
     return ""
 
 
-def describe(callsign: str, category: str, reg_source: str, names: dict[str, dict]) -> tuple[str, str]:
+def describe(callsign: str, category: str, reg_source: str, names: dict[str, dict],
+             military: bool = False) -> tuple[str, str]:
     """(Name für Zeile 1, Bezeichnung für Zeile 2) eines Flugs ohne Airline.
     CHX31 -> ("Christoph 31", "Luftrettung"), BPOBER -> ("Bundespolizei", "Polizei"),
-    DEHGB -> ("D-EHGB", "Kleinflugzeug"), BFX1073 -> ("BFX1073", "Kleinflugzeug")."""
+    DEHGB -> ("D-EHGB", "Kleinflugzeug"), BFX1073 -> ("BFX1073", "Kleinflugzeug").
+    military: ohne Bezeichnung in airlines.json "Militär" statt der Klasse."""
     cs = callsign or ""
     reg_cs = registration(cs)
-    cls = aircraft_class(category, reg_source or reg_cs)
+    cls = "Militär" if military else aircraft_class(category, reg_source or reg_cs)
     op = names.get(cs[:3])
     if op and not op.get("airline", True):
         name = op["name"]

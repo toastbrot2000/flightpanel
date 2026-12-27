@@ -3,6 +3,7 @@
 import asyncio
 import math
 import random
+from dataclasses import replace
 
 from conftest import BER, NAMES, FakeAdsb, make_cfg, state
 from flightpanel.airport import landing_course_votes, path_in_view, predict_entry, runway_name
@@ -158,6 +159,19 @@ def test_build_model_idle_fields():
     assert {"in", "em"} <= set(around) and "gr" not in around
     assert [p["dist_km"] for p in m.around] == sorted(p["dist_km"] for p in m.around)
     assert around["em"]["other"] is False
+
+
+def test_military_aircraft_without_a_known_operator():
+    """RCH123, groß, Betreiber unbekannt: ohne die Markierung aus der Datenbank hielte man es für eine Airline."""
+    states = [replace(state(icao="mil", cs="RCH123", actype="C17", category="A5"), military=True),
+              state(icao="civ", cs="XYZ123", category="A5", lat=52.58),
+              replace(state(icao="ezy", cs="EZY1", lat=52.6), military=True)]
+    m = asyncio.run(build_model(make_cfg(max_flights=4), states, FakeAdsb(), NAMES,
+                                rare={"types": {}, "callsigns": {}}))
+    by = {f.icao24: f for f in m.flights}
+    assert (by["mil"].kind, by["mil"].airline, by["mil"].label, by["mil"].rare) == ("other", "RCH123", "Militär", True)
+    assert by["civ"].kind == "airline" and not by["civ"].rare
+    assert by["ezy"].kind == "airline" and not by["ezy"].rare       # bekannte Airline bleibt eine
 
 
 def test_rare_flights_are_marked():
