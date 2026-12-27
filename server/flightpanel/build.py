@@ -48,7 +48,8 @@ log = logging.getLogger("build")
 
 AROUND_MAX = 60         # so viele Flugzeuge bekommt der Kompass der Webseite höchstens (DisplayModel.around)
 
-NEAR_END_KM = 60       # so nah an Anfang oder Ziel einer Route zählt Steigen oder Sinken, nicht der Kurs
+NEAR_END_KM = 25       # so nah an Anfang oder Ziel einer Route zählt Steigen oder Sinken, nicht der Kurs
+TOWARDS_DEG = 45       # ... sonst darf der Kurs so weit vom Ziel abweichen
 SHORTLIST = 8          # so viele Kandidaten werden per Route als Airline oder nicht eingeordnet
 EMERGENCY = {"7700": "NOTFALL", "7600": "FUNKAUSFALL", "7500": "ENTFÜHRUNG"}
 
@@ -273,24 +274,25 @@ class _Builder:
 
     def _moves_along(self, route: dict, s: State, hint: str | None) -> bool:
         """Bewegt sich das Flugzeug so, wie die Route es sagt? hexdb kennt oft nur eine Richtung oder eine alte Strecke,
-        darum zählt sie im Zweifel nicht: Landet oder startet es hier (hint), muss sie hier enden oder beginnen. In
-        der Nähe ihres Ziels darf es nicht steigen, in der Nähe ihres Anfangs muss es das. Dazwischen entscheidet der
-        Kurs. Am Boden sagt nur hint etwas."""
-        home = self.cfg.local_airport_iata
-        climbing = (s.vrate_ms or 0) >= 1.0
-        if hint is not None or s.on_ground:
-            if hint == "arr" and climbing:              # hint irrt, wenn ein Start kurz flach fliegt
-                return False
-            return hint is not None and route["dest" if hint == "arr" else "origin"] == home
+        darum zählt sie im Zweifel nicht: Landet oder startet es hier (hint), muss sie hier enden oder beginnen. Dicht
+        am Ziel muss es sinken, dicht am Anfang steigen, sonst ungefähr aufs Ziel zufliegen. Am Boden sagt nur hint
+        etwas."""
+        home, vrate = self.cfg.local_airport_iata, s.vrate_ms or 0
+        if hint == "arr":                               # steigt es, irrt der hint: Start, der kurz flach flog
+            return route["dest"] == home and vrate < 1.0
+        if hint == "dep" and route["origin"] != home:
+            return False
+        if s.on_ground:
+            return hint == "dep"
         if (home not in (route["origin"], route["dest"]) and (s.alt_m or 0) < TERMINAL_ALT_M
                 and haversine_km(self.cfg.airport_lat, self.cfg.airport_lon, s.lat, s.lon) < APPROACH_AREA_KM):
             return False
         near_origin, near_dest = (haversine_km(s.lat, s.lon, *route[k]) < NEAR_END_KM
                                   for k in ("origin_pos", "dest_pos"))
         if near_origin or near_dest:
-            return near_origin != near_dest and climbing == near_origin
+            return near_origin != near_dest and (vrate >= 1.0 if near_origin else vrate <= -1.0)
         return (s.track_deg is not None
-                and angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *route["dest_pos"])) <= 90)
+                and angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *route["dest_pos"])) <= TOWARDS_DEG)
 
     @staticmethod
     def _fits(route: dict, s: State) -> bool:

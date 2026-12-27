@@ -276,6 +276,13 @@ def test_hexdb_counts_only_with_the_movement():
     for hint in (None, "arr"):
         assert fits(nce, ber, final, hint) and not fits(("WAW", WAW), ("DUS", DUS), final, hint)
     assert not fits(nce, ber, out[0], "arr")
+    lat, lon = destination(*BER, 10, 40)
+    assert not fits(ber, nce, state(lat=lat, lon=lon, alt=3500, track=10, vrate=8), "dep")          # nach Norden
+    lat, lon = destination(*MUC, 0, 40)
+    assert not fits(nce, muc, state(lat=lat, lon=lon, alt=3700, track=0))                           # weg von MUC
+    gva, ham = ("GVA", (46.2381, 6.109)), ("HAM", HAM)
+    cross = [state(lat=47.9, lon=10.0, alt=11000, track=t) for t in (85, 270, 355)]
+    assert [fits(gva, ham, s) for s in cross] == [False, False, True]
     ground = state(lat=BER[0], lon=BER[1], alt=48, ground=True)
     assert not fits(ber, nce, ground) and fits(ber, nce, ground, "dep") and not fits(ber, nce, ground, "arr")
 
