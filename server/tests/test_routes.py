@@ -143,6 +143,9 @@ def test_a_sightseeing_flight_does_not_come_from_its_destination():
     landing = state(cs="EZY1", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
     f = asyncio.run(build_model(make_cfg(), [landing], FakeAdsb(), NAMES, origins=Origins())).flights[0]
     assert f.seq == 1 and (f.origin, f.dest) == ("", "")
+    level = state(cs="EZY1", lat=lat, lon=lon, alt=1500, track=69, vrate=0)
+    f = asyncio.run(build_model(make_cfg(), [level], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert (f.origin, f.dest) == ("BER", "")                    # gerade gestartet, fliegt flach
     away = state(cs="EZY1", lat=lat, lon=lon, alt=1800, track=69, vrate=8)
     f = asyncio.run(build_model(make_cfg(), [away], FakeAdsb(), NAMES, origins=Origins())).flights[0]
     assert f.origin == "BER"
