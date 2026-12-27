@@ -39,6 +39,7 @@ from .config import Config, panel_settings_from_env, too_far
 from .data import load_airlines, load_airports, load_rare
 from .db import COPY, Aside, Db, db_path
 from .emergency import Squawks
+from .hexdb import HexDb
 from .issues import Issues, error_text
 from .logos import LogoStore, make_logo_store
 from .metar import MetarSource
@@ -185,6 +186,7 @@ class App:
         self.adsbfi = AdsbFi(self.session)
         self.opensky = OpenSky(self.session, cfg.opensky_client_id, cfg.opensky_client_secret)
         self.adsb = AdsbDb(self.session, cfg.adsbdb_base, self.cache, self.issues)
+        self.hexdb = HexDb(self.session, self.cache, load_airports(data), self.issues) if cfg.hexdb else None
         self.route_files = (RouteFiles(self.session, self.cache, load_airports(data), self.issues)
                             if cfg.route_files else None)
         self.origins = (Origins(self.session, self.cache, load_airports(data), self.issues,
@@ -491,7 +493,8 @@ class App:
         return await build_model(p.cfg, states, self.adsb, self.names, horizon_s=self.refresh_period(),
                                  prev_course=af.landing_course if af else None, issues=self.issues,
                                  route_files=self.route_files, origins=self.origins, source=self.active_source,
-                                 recent=af.recent if af else None, rare=self.rare, noted=noted)
+                                 recent=af.recent if af else None, rare=self.rare, noted=noted,
+                                 hexdb=self.hexdb)
 
     def _observe_airfields(self, panels: list[Panel], t0: float) -> None:
         """Je Flughafen einmal nachführen (Landefolge, Abflüge, Landerichtung: in allen seinen Panels gleich) und
@@ -740,6 +743,7 @@ class App:
                 "last_error": self.opensky.last_error,
             },
             "adsbdb_last_error": self.adsb.last_error,
+            "hexdb_last_error": self.hexdb.last_error if self.hexdb else None,
             "routes_last_error": self.route_files.last_error if self.route_files else None,
             "track_last_error": self.origins.last_error if self.origins else None,
             "cache_entries": len(self.cache),

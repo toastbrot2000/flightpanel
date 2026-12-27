@@ -336,6 +336,7 @@ class Config:
     opensky_client_secret: str = _env("OPENSKY_CLIENT_SECRET", "")
     # Routen: offene Streckenlisten zuerst (routes.py), dann adsbdb; ohne Route der Abflughafen aus der Flugspur
     route_files: bool = _env("ROUTE_FILES", True)
+    hexdb: bool = _env("HEXDB", True)
     track_origin: bool = _env("TRACK_ORIGIN", True)
     adsbdb_base: str = _env("ADSBDB_BASE", "https://api.adsbdb.com/v0")
 

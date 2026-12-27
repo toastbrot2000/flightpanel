@@ -4,7 +4,7 @@ und ob eine Route aus einer Datenbank zur Position des Flugzeugs passt.
 names ist data/airlines.json (data.load_airlines): ICAO-Code -> Name, Logo-Code,
 Airline oder nicht."""
 
-from .geo import haversine_km
+from .geo import angle_diff, bearing_deg, haversine_km
 from .issues import Issues, names_match
 from .model import State
 
@@ -15,6 +15,9 @@ NON_AIRLINE_CATEGORIES = {"A1", "A7", "B1", "B2", "B3", "B4", "B6", "B7"}
 AIRLINER_CATEGORIES = {"A3", "A4", "A5", "A6"}
 # Landen nicht auf der Piste: Hubschrauber, Segler, Ballon, Fallschirm, UL, Drohne, Raumfahrt
 NOT_RUNWAY_CATEGORIES = {"A7", "B1", "B2", "B3", "B4", "B6", "B7"}
+
+# flying_away: erst ab dieser Höhe und Entfernung von beiden Flughäfen sagt der Kurs etwas über die Strecke
+CRUISE_M, AWAY_KM, AWAY_DEG = 5000, 150, 120
 
 # Fällt aus langen Firmennamen weg: "Deutsche Lufthansa AG" -> "Lufthansa"
 _LEGAL_WORDS = {"AG", "GMBH", "LTD", "LIMITED", "PLC", "SA", "S.A.", "INC", "LLC", "CO", "COMPANY",
@@ -86,6 +89,17 @@ def route_plausible(route: dict, lat: float, lon: float) -> bool:
     direct = haversine_km(o[0], o[1], d[0], d[1])
     via = haversine_km(o[0], o[1], lat, lon) + haversine_km(lat, lon, d[0], d[1])
     return via <= direct * 1.2 + 100
+
+
+def flying_away(route: dict, s: State) -> bool:
+    """Fliegt das Flugzeug vom Ziel seiner Route weg? Dann ist sie veraltet oder der Hinflug, auch wenn die Position
+    passt. Nur unterwegs: tief oder in Flughafennähe zeigen Abflug und Anflug in jede Richtung."""
+    o, d = route.get("origin_pos"), route.get("dest_pos")
+    if not (o and d) or s.on_ground or s.track_deg is None or s.alt_m is None or s.alt_m < CRUISE_M:
+        return False
+    if min(haversine_km(s.lat, s.lon, *o), haversine_km(s.lat, s.lon, *d)) < AWAY_KM:
+        return False
+    return angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *d)) > AWAY_DEG
 
 
 def note_operator(issues: Issues, s: State, route: dict, names: dict[str, dict], airline: bool) -> None:

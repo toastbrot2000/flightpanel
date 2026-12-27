@@ -11,6 +11,7 @@ from flightpanel.cache import Cache
 from flightpanel.data import load_airports
 from flightpanel.db import Db
 from flightpanel.geo import destination
+from flightpanel.hexdb import HexDb
 from flightpanel.routes import RouteFiles, Stop, leg_route, normalize, stops_of
 
 NCE = (43.6584, 7.2159)
@@ -152,6 +153,93 @@ def test_a_sightseeing_flight_does_not_come_from_its_destination():
     away = state(cs="EZY1", lat=lat, lon=lon, alt=1800, track=69, vrate=8)
     f = asyncio.run(build_model(make_cfg(), [away], FakeAdsb(), NAMES, origins=Origins())).flights[0]
     assert f.origin == "BER"
+
+
+LYS = (45.7256, 5.0811)
+
+
+class Hex:
+    def __init__(self, *found):
+        self.found, self.asked = list(found), []
+
+    async def stops(self, callsign):
+        self.asked.append(callsign)
+        return self.found
+
+
+def _over(track, alt=9000):
+    """Auf halber Strecke zwischen BER und NCE."""
+    return state(cs="EWG77", lat=(BER[0] + NCE[0]) / 2, lon=(BER[1] + NCE[1]) / 2, alt=alt, track=track)
+
+
+def _wide():
+    return make_cfg(home_lat=48.0, home_lon=10.4, max_alt_m=13000, radius_km=150)
+
+
+def _flight(s, adsb, **kw):
+    f = asyncio.run(build_model(_wide(), [s], adsb, NAMES, **kw)).flights[0]
+    return f.origin, f.dest
+
+
+ONLY_OUTBOUND = {"EWG77": {"origin": "BER", "dest": "NCE", "origin_pos": list(BER), "dest_pos": list(NCE)}}
+
+
+def test_a_route_against_the_heading_is_the_outbound_flight():
+    """Die Datenbank kennt nur BER-NCE, das Flugzeug fliegt nach Norden: Rückflug, wenn die Spur in Nizza beginnt."""
+    class Origins:
+        def __init__(self, iata, pos):
+            self.found = {"origin": iata, "origin_pos": list(pos)}
+
+        async def origin(self, icao24, callsign):
+            return self.found
+
+    adsb = FakeAdsb(ONLY_OUTBOUND)
+    assert _flight(_over(195), adsb) == ("BER", "NCE")
+    assert _flight(_over(15), adsb) == ("", "")
+    assert _flight(_over(15), adsb, origins=Origins("NCE", NCE)) == ("NCE", "BER")
+    assert _flight(_over(15, alt=3000), adsb) == ("BER", "NCE")         # tief: Der Kurs sagt nichts
+    # Start nicht am Ziel des Hinflugs: Ziel offen
+    assert _flight(_over(15), adsb, origins=Origins("LYS", LYS)) == ("LYS", "")
+
+
+def test_hexdb_is_asked_only_without_a_fitting_route():
+    fits, wrong = Hex(Stop("NCE", *NCE), Stop("BER", *BER)), Hex(Stop("LIS", 38.77, -9.13), Stop("OPO", 41.24, -8.68))
+    assert _flight(_over(195), FakeAdsb(ONLY_OUTBOUND), hexdb=fits) == ("BER", "NCE") and not fits.asked
+    assert _flight(_over(15), FakeAdsb(ONLY_OUTBOUND), hexdb=fits) == ("NCE", "BER")
+    assert _flight(_over(15), FakeAdsb(), hexdb=fits) == ("NCE", "BER")
+    assert _flight(_over(15), FakeAdsb(), hexdb=wrong) == ("", "")
+
+
+def test_hexdb_answers_are_checked_and_cached(tmp_path):
+    class Answer:
+        def __init__(self, status, body):
+            self.status, self.body = status, body
+
+        async def json(self, content_type=None):
+            return self.body
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+    class Session:
+        def __init__(self, *answers):
+            self.answers, self.urls = list(answers), []
+
+        def get(self, url, **kw):
+            self.urls.append(url)
+            return self.answers.pop(0)
+
+    session = Session(Answer(200, {"flight": "EWG77", "route": "EDDB-LFMN"}), Answer(404, {}), Answer(200, ["x"]),
+                      Answer(503, {}))
+    hexdb = HexDb(session, Cache(Db(str(tmp_path / "f.db"))), load_airports(DATA))
+    assert [s.iata for s in asyncio.run(hexdb.stops("EWG77"))] == ["BER", "NCE"]
+    assert [s.iata for s in asyncio.run(hexdb.stops("EWG77"))] == ["BER", "NCE"] and len(session.urls) == 1
+    assert asyncio.run(hexdb.stops("EWG78")) == [] == asyncio.run(hexdb.stops("EWG79")) and not hexdb.last_error
+    assert asyncio.run(hexdb.stops("EWG80")) == [] and hexdb.last_error == "HTTP 503"
+    assert asyncio.run(hexdb.stops("../x")) == [] == asyncio.run(hexdb.stops("DEABC")) and len(session.urls) == 4
 
 
 def test_round_trip_takes_the_leg_the_plane_is_on():
