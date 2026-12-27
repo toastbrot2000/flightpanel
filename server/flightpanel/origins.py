@@ -22,6 +22,7 @@ from .cache import Cache
 from .data import Airport
 from .geo import haversine_km
 from .issues import Issues, error_text
+from .pause import Pause
 
 log = logging.getLogger("origins")
 
@@ -66,6 +67,7 @@ class Origins:
         self.issues = issues
         self.auth = auth
         self.last_error: str | None = None
+        self.pause = Pause()
 
     async def origin(self, icao24: str, callsign: str) -> dict:
         """{"origin": "ORY", "origin_pos": [lat, lon]} oder {}."""
@@ -75,10 +77,19 @@ class Origins:
         hit = self.cache.get(key)
         if hit is not None:
             return hit
+        if self.pause.active():
+            return {}
         try:
             headers = await self.auth() if self.auth else {}
             async with self.session.get(TRACK_URL, params={"icao24": icao24, "time": "0"}, headers=headers,
                                         timeout=aiohttp.ClientTimeout(total=15)) as r:
+                if r.status == 429:
+                    wait = r.headers.get("X-Rate-Limit-Retry-After-Seconds", "")
+                    self.pause.failed(min(24 * 3600, int(wait)) if wait.isascii() and wait.isdigit() else 0)
+                elif r.status >= 500:
+                    self.pause.failed()
+                else:
+                    self.pause.worked()
                 if r.status == 404:
                     self.cache.set(key, {}, NEG_TTL)
                     return {}
@@ -87,12 +98,18 @@ class Origins:
                 track = await r.json(content_type=None)
             self.last_error = None
         except Exception as e:
+            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError):
+                self.pause.failed()
             self.last_error = error_text(e)
             log.warning("OpenSky-Spur %s: %s", callsign, self.last_error)
             if self.issues is not None:
                 self.issues.source_error("opensky_track", self.last_error)
             return {}
-        start = track_start(track, callsign)
+        try:
+            start = track_start(track, callsign)
+        except (AttributeError, IndexError, TypeError, ValueError) as e:     # leere oder verstümmelte Antwort
+            log.warning("OpenSky-Spur %s unlesbar: %r", callsign, e)
+            start = None
         ap = nearest_airport(self.airports, *start) if start else None
         out = {"origin": ap.iata, "origin_pos": [ap.lat, ap.lon]} if ap else {}
         self.cache.set(key, out, TTL if out else NEG_TTL)

@@ -11,10 +11,15 @@ import pytest
 from multidict import CIMultiDict, CIMultiDictProxy
 from yarl import URL
 
-from conftest import make_db
+from conftest import DATA, make_db
+from flightpanel.adsbdb import AdsbDb
 from flightpanel.adsblol import AdsbFi, AdsbLol, retry_after
+from flightpanel.cache import Cache
+from flightpanel.data import load_airports
 from flightpanel.issues import Issues, error_text, without_urls
 from flightpanel.opensky import OpenSky
+from flightpanel.origins import Origins
+from flightpanel.pause import Pause
 
 AC = {"hex": "3c6444", "flight": "DLH4T   ", "lat": 52.4, "lon": 13.6, "alt_baro": 3000, "gs": 200, "track": 250}
 
@@ -22,6 +27,9 @@ AC = {"hex": "3c6444", "flight": "DLH4T   ", "lat": 52.4, "lon": 13.6, "alt_baro
 class Response:
     def __init__(self, status, body=None, headers=None):
         self.status, self.body, self.headers = status, body, headers or {}
+
+    def raise_for_status(self):
+        pass
 
     async def json(self, content_type=None):
         return self.body
@@ -107,6 +115,48 @@ def test_only_adsblol_gets_the_key():
     assert sent == [({"x-api-key": "geheim"}, False), (None, True), (None, True)]
     with pytest.raises(RuntimeError, match="HTTP 302"):
         asyncio.run(AdsbLol(Keys(Response(302)), "geheim").fetch(52.4, 13.6, 80))
+
+
+def test_a_silent_source_gets_a_break(tmp_path):
+    """adsbdb und die Flugspur antworten nicht: Nur das erste Flugzeug wartet, danach fragt eine Weile niemand."""
+    cache = Cache(make_db(tmp_path))
+    session = Session(TimeoutError(), Response(200, {"response": {"aircraft": {"icao_type": "A320"}}}))
+    db = AdsbDb(session, "https://adsbdb", cache)
+    assert asyncio.run(db.route("DLH1")) == {} and asyncio.run(db.route("DLH2")) == {}
+    assert asyncio.run(db.aircraft("3c6444")) == {} and len(session.timeouts) == 1
+    db.pause.until = 0
+    assert asyncio.run(db.aircraft("3c6444"))["type"] == "A320" and not db.pause.active()
+
+    session = Session(Response(429, headers={"X-Rate-Limit-Retry-After-Seconds": "7200"}), Response(200, None),
+                      Response(200, {"callsign": "DLH3", "path": [[1, 52.36]]}))
+    origins = Origins(session, cache, load_airports(DATA))
+    assert asyncio.run(origins.origin("3c6444", "DLH1")) == {} == asyncio.run(origins.origin("3c6444", "DLH2"))
+    assert len(session.timeouts) == 1 and origins.pause.until - time.time() > 7000
+    origins.pause.until = 0
+    for callsign in ("DLH2", "DLH3", "DLH3"):                   # leere und verstümmelte Spur: gemerkt, kein Absturz
+        assert asyncio.run(origins.origin("3c6444", callsign)) == {}
+    assert len(session.timeouts) == 3
+
+
+def test_pause_grows_up_to_ten_minutes():
+    p = Pause()
+    for wait in (60, 120, 240, 480, 600, 600):
+        p.failed()
+        assert 0 <= wait - (p.until - time.time()) < 5
+    p.worked()
+    p.failed()
+    assert p.until - time.time() <= 60
+
+
+def test_an_empty_answer_is_an_error_in_health():
+    lol = AdsbLol(Session(Response(200, None)))
+    with pytest.raises(RuntimeError, match="leere Antwort"):
+        asyncio.run(lol.fetch(52.4, 13.6, 80))
+    assert lol.last_error == "leere Antwort" and not lol.last_ok
+    sky = OpenSky(Session(Response(200, None)), "", "")
+    with pytest.raises(AttributeError):
+        asyncio.run(sky.fetch((52, 13, 53, 14)))
+    assert sky.last_error and not sky.last_ok
 
 
 def test_adsbfi_speaks_the_same_format_at_most_once_per_second(monkeypatch):
