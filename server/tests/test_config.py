@@ -127,9 +127,12 @@ def test_values_out_of_range_and_old_names(caplog):
         with pytest.raises(ValueError, match=name):
             cfg(**{name: value})
     with caplog.at_level("WARNING"):
-        Config.from_env(env(IDLE_OFF="pigeon"))
+        Config.from_env(env(IDLE_OFF="1"))
+        assert "IDLE_OFF" not in caplog.text                    # der heutige Schalter: keine Warnung
+        Config.from_env(env(IDLE_OFF="pigeon", LOGO_URL="x"))
         cfg(CALM="1", PAGE_SECONDS="4")
-    assert "IDLE_OFF gibt es nicht mehr" in caplog.text and "PAGE_SECONDS=4" in caplog.text
+    assert "IDLE_OFF=pigeon" in caplog.text and "LOGO_URL gibt es nicht mehr" in caplog.text
+    assert "PAGE_SECONDS=4" in caplog.text
 
 
 def test_env_panel_keys_are_not_server_settings():

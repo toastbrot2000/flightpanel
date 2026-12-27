@@ -721,6 +721,43 @@ def test_one_poll_serves_every_panel_with_one_fetch(tmp_path):
     asyncio.run(run())
 
 
+def test_an_error_in_one_panel_leaves_the_others_alone(tmp_path, monkeypatch):
+    """Ein Fehler beim Modell eines Panels steht in /issues und lässt nur dieses altern; das andere bekommt frische
+    Daten. Scheitern alle, gilt der Durchgang als gescheitert."""
+    from flightpanel import main as main_module
+
+    panel_rows(tmp_path, anna=ANNA)
+    cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
+                   route_files=False, track_origin=False)
+    real, broken = main_module.build_model, {"home"}
+
+    async def fetch(lat, lon, radius_km):
+        return [state(icao="b1", cs="DLH2", lat=52.40, lon=14.06, alt=1500)]
+
+    async def run():
+        app = App(cfg, env={})
+        ids = {id(p.cfg): pid for pid, p in app.panels.items()}
+
+        async def build(cfg, *args, **kw):
+            if ids[id(cfg)] in broken:
+                raise KeyError("kaputt")
+            return await real(cfg, *args, **kw)
+
+        monkeypatch.setattr(main_module, "build_model", build)
+        try:
+            app.adsb, app.adsblol.fetch, t = FakeAdsb(), fetch, time.time()
+            await app.poll_once(t)
+            assert app.panels["anna"].last_ok == t == app.last_model_ok and app.panels["home"].last_ok != t
+            assert "b1" in app.panels["anna"].stats.day["aircraft"] and app.issues.report()["counts"]["exception"] == 1
+            broken.add("anna")
+            await app.poll_once(t + 20)
+            assert app.last_model_ok == t and app.panels["anna"].last_ok == t
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
 def test_panels_cli_changes_apply_without_a_restart(tmp_path):
     """panels.py schreibt neben dem laufenden Server; der übernimmt es beim nächsten Durchgang: neue Panels,
     geänderte Einstellungen (Album und Statistik bleiben), gelöschte Panels (ohne dass das Speichern scheitert).
