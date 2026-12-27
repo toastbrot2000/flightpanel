@@ -77,7 +77,7 @@ class Origins:
         hit = self.cache.get(key)
         if hit is not None:
             return hit
-        if self.pause.active():
+        if self.pause.active(icao24):
             return {}
         try:
             headers = await self.auth() if self.auth else {}
@@ -85,9 +85,9 @@ class Origins:
                                         timeout=aiohttp.ClientTimeout(total=15)) as r:
                 if r.status == 429:
                     wait = r.headers.get("X-Rate-Limit-Retry-After-Seconds", "")
-                    self.pause.failed(min(24 * 3600, int(wait)) if wait.isascii() and wait.isdigit() else 0)
+                    self.pause.rest(min(24 * 3600, int(wait)) if wait.isascii() and wait.isdigit() else 0)
                 elif r.status >= 500:
-                    self.pause.server_error(icao24)
+                    self.pause.failed(icao24)
                 else:
                     self.pause.worked()
                 if r.status == 404:
@@ -99,7 +99,7 @@ class Origins:
             self.last_error = None
         except Exception as e:
             if isinstance(e, TimeoutError | aiohttp.ClientConnectionError):
-                self.pause.failed()
+                self.pause.failed(icao24)
             self.last_error = error_text(e)
             log.warning("OpenSky-Spur %s: %s", callsign, self.last_error)
             if self.issues is not None:

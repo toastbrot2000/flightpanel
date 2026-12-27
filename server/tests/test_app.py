@@ -721,24 +721,6 @@ def test_one_poll_serves_every_panel_with_one_fetch(tmp_path):
     asyncio.run(run())
 
 
-def test_a_missing_operator_name_is_asked_for_again(tmp_path):
-    """adsbdb macht Pause, als ein unbekannter Betreiber zum ersten Mal vorbeikommt: Der Name kommt später."""
-    async def run():
-        app = App(make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False), env={})
-        try:
-            app.adsb = FakeAdsb()
-            s, t = state(cs="XQZ12"), time.time()
-            await app._observe(app.lan, [s], t)
-            assert app.lan.stats.dex["XQZ"]["name"] == "XQZ"
-            app.adsb.airlines["XQZ"] = "Aerowest"
-            await app._observe(app.lan, [s], t + 20)
-            assert app.lan.stats.dex["XQZ"]["name"] == "Aerowest" and app.lan.stats.unnamed([s]) == []
-        finally:
-            await app.session.close()
-
-    asyncio.run(run())
-
-
 def test_panels_cli_changes_apply_without_a_restart(tmp_path):
     """panels.py schreibt neben dem laufenden Server; der übernimmt es beim nächsten Durchgang: neue Panels,
     geänderte Einstellungen (Album und Statistik bleiben), gelöschte Panels (ohne dass das Speichern scheitert).
@@ -995,6 +977,24 @@ def test_trackers_exist_only_for_enabled_satellite_cards(tmp_path):
             assert set(app.lan.sats) == {"iss", "tiangong", "starlink", "bright"} and app.lan.iss is app.lan.sats["iss"]
             assert set(app.panels["anna"].sats) == {"iss", "starlink", "bright"}
             assert app.health()["sats"]["passes_24h"] == {"iss": 0, "tiangong": 0, "starlink": 0, "bright": 0}
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_a_missing_operator_name_is_asked_for_again(tmp_path):
+    """adsbdb macht Pause, als ein unbekannter Betreiber zum ersten Mal vorbeikommt: Der Name kommt später."""
+    async def run():
+        app = App(make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False), env={})
+        try:
+            app.adsb = FakeAdsb()
+            s, t = state(cs="XQZ12"), time.time()
+            await app._observe(app.lan, [s], t)
+            assert app.lan.stats.dex["XQZ"]["name"] == "XQZ"
+            app.adsb.airlines["XQZ"] = "Aerowest"
+            await app._observe(app.lan, [s], t + 20)
+            assert app.lan.stats.dex["XQZ"]["name"] == "Aerowest" and app.lan.stats.unnamed([s]) == []
         finally:
             await app.session.close()
 

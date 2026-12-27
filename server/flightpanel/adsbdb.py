@@ -47,14 +47,14 @@ class AdsbDb:
     async def _get(self, path: str) -> dict | list | None:
         """Das Feld "response": ein Objekt, bei /airline eine Liste; None bei 404. Wirft bei Fehlern; danach und in
         der Pause (pause.py) kommt nichts in den Zwischenspeicher."""
-        if self.pause.active():
+        if self.pause.active(path):
             raise RuntimeError("adsbdb in Pause")
         try:
             async with self.session.get(f"{self.base}/{path}", timeout=aiohttp.ClientTimeout(total=10)) as r:
                 if r.status == 429:
-                    self.pause.failed()
+                    self.pause.rest()
                 elif r.status >= 500:
-                    self.pause.server_error(path)
+                    self.pause.failed(path)
                 else:                       # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
                     self.pause.worked()
                 if r.status == 404:
@@ -66,7 +66,7 @@ class AdsbDb:
             return resp if isinstance(resp, dict | list) else None
         except Exception as e:
             if isinstance(e, TimeoutError | aiohttp.ClientConnectionError):
-                self.pause.failed()
+                self.pause.failed(path)
             self.last_error = error_text(e)
             log.warning("adsbdb %s: %s", path, self.last_error)
             if self.issues is not None:

@@ -118,12 +118,14 @@ def test_only_adsblol_gets_the_key():
 
 
 def test_a_silent_source_gets_a_break(tmp_path):
-    """adsbdb und die Flugspur antworten nicht: Nur das erste Flugzeug wartet, danach fragt eine Weile niemand."""
+    """adsbdb und die Flugspur antworten nicht: Drei Fragen warten vergeblich, danach fragt eine Weile niemand."""
     cache = Cache(make_db(tmp_path))
-    session = Session(TimeoutError(), Response(200, {"response": {"aircraft": {"icao_type": "A320"}}}))
+    session = Session(TimeoutError(), TimeoutError(), TimeoutError(),
+                      Response(200, {"response": {"aircraft": {"icao_type": "A320"}}}))
     db = AdsbDb(session, "https://adsbdb", cache)
-    assert asyncio.run(db.route("DLH1")) == {} and asyncio.run(db.route("DLH2")) == {}
-    assert asyncio.run(db.aircraft("3c6444")) == {} and len(session.timeouts) == 1
+    for callsign in ("DLH1", "DLH1", "DLH2", "DLH3", "DLH4"):
+        assert asyncio.run(db.route(callsign)) == {}
+    assert len(session.timeouts) == 3
     db.pause.until = 0
     assert asyncio.run(db.aircraft("3c6444"))["type"] == "A320" and not db.pause.active()
 
@@ -140,24 +142,24 @@ def test_a_silent_source_gets_a_break(tmp_path):
 
 def test_pause_grows_up_to_ten_minutes():
     p = Pause()
-    for wait in (60, 120, 240, 480, 600, 600):
-        p.failed()
-        assert 0 <= wait - (p.until - time.time()) < 5
+    p.failed("a")
+    p.failed("b")
+    assert not p.active("c")
+    for n, wait in enumerate((60, 120, 240, 480, 600, 600)):
+        p.failed(f"q{n}")
+        assert p.active("c") and 0 <= wait - (p.until - time.time()) < 5
     p.worked()
-    p.failed()
-    assert p.until - time.time() <= 60
+    assert not p.active("c")
 
 
-def test_one_poisoned_question_does_not_pause_the_source():
+def test_one_question_the_source_fails_on_does_not_stop_the_others():
     p = Pause()
-    for _ in range(3):
-        p.server_error("callsign/XYZ1")
-    assert not p.active()
+    for bad in ("callsign/XYZ1", "callsign/XYZ2"):
+        p.failed(bad)
+        assert p.active(bad) and not p.active("callsign/DLH1")
     p.worked()
-    p.server_error("callsign/XYZ1")
-    assert not p.active()
-    p.server_error("callsign/DLH1")
-    assert p.active()
+    p.failed("callsign/XYZ3")
+    assert not p.active("callsign/DLH1") and p.active("callsign/XYZ1")
 
 
 def test_an_empty_answer_is_an_error_in_health():
