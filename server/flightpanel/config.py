@@ -362,8 +362,9 @@ class Config:
                                        ui=Ui("Infoseiten", "Was das Panel zu einem Flug nacheinander zeigt."))
     city_names: bool = _env("CITY_NAMES", False,
                             panel=("Anzeige", "1: Städte statt Codes in der Strecke (Mailand→BER), wenn sie passen"),
-                            ui=Ui("Städte ausschreiben", "Mailand statt MXP, wenn der Platz reicht. Mit Logo reicht er meist nur, "
-                                  "wenn unter Infoseiten auch „Flugzeugtyp“ an ist."))
+                            ui=Ui("Städte ausschreiben",
+                                  "Mailand statt MXP, wenn der Platz reicht. Mit Logo reicht er meist nur, wenn unter "
+                                  "Infoseiten auch „Flugzeugtyp“ an ist."))
     blink: bool = _env("BLINK", True, panel=("Anzeige", "0: nichts blinkt außer einem Notfall"),
                        ui=Ui("Blinken", "Ausgeschaltet blinkt nur noch ein Notfall."))
 
