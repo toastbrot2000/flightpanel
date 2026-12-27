@@ -337,7 +337,7 @@ class _Builder:
         if not origin and self.origins is not None and callsign_airline(s.callsign):
             o = await self.origins.origin(s.icao24, s.callsign)
             # Beginnt die Spur am eigenen Platz, wäre "BER→BER" nichts wert: Wer sinkt oder auf den Platz zufliegt,
-            # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt nur flach (Ziel offen).
+            # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt flach (Ziel offen).
             home = bool(o) and o["origin"] == cfg.local_airport_iata
             if o and not (home and s.icao24 in self.seq and (returning(cfg, s, o) or _towards_airport(cfg, s))):
                 origin = o["origin"]
