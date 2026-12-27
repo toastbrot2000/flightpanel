@@ -8,7 +8,7 @@ from .. import sprites
 from ..aircraft import second_line, shown_elsewhere
 from ..airport import runway_name
 from ..colors import ARR_C, BAND, DEP_C, GOLD, HORIZON, INFO, MUTED, NAME, OVF_C, RED, dim
-from ..draw import ROW1, ROW2, ROW3, STATUS_COLORS, blink, frame, km, line, minutes, right, status_glyph, text
+from ..draw import ROW1, ROW2, ROW3, STATUS_COLORS, blink, frame, headline, km, line, minutes, right, status_glyph, text
 from ..fonts import FONT_BIG, FONT_MID, FONT_SMALL
 from ..geo import kompass
 from ..idle import Ctx, Hit
@@ -18,6 +18,7 @@ from .common import side_arrow
 NEXT_MAX_S = 600        # so weit voraus zeigt "next" den nächsten Flieger
 NEXT_URGENT_S = 180     # darunter dringend; im letzten Drittel blinkt die Richtung
 ARRIVALS_MAX_S = 15 * 60
+GOAROUND_S, GOAROUND_URGENT_S = 5 * 60, 120
 
 
 # ----------------------------------------------------------------- Notfall --
@@ -46,6 +47,24 @@ def alert_draw(img, ctx, d, t_in, f):
 
 
 # -------------------------------------------------------- Nächster Flieger --
+def goaround_cond(ctx: Ctx):
+    g = ctx.airfield.go_around if ctx.airfield is not None else None
+    if g is None or not 0 <= ctx.now - g["at"] <= GOAROUND_S:
+        return None
+    return Hit(g, urgent=ctx.now - g["at"] < GOAROUND_URGENT_S)
+
+
+def goaround_demo(ctx: Ctx):
+    return {"callsign": "EWG9SK", "airline": "Eurowings", "at": ctx.now - 60}
+
+
+def goaround_draw(img, ctx, d, t_in, f):
+    headline(img, 0, ROW1, "Durchgestartet!", GOLD, f, img.width)
+    who = d["callsign"] if d["airline"] in ("", d["callsign"]) else f"{d['airline']} · {d['callsign']}"
+    line(img, 0, ROW2, who, INFO, f)
+    line(img, 0, ROW3, f"{ctx.cfg.local_airport_iata}, vor {minutes(ctx.now - d['at'])}", MUTED, f)
+
+
 def next_cond(ctx: Ctx):
     m = ctx.model
     if m.upcoming is None or m.upcoming_eta_s is None:

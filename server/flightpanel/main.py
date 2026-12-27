@@ -21,7 +21,7 @@ import signal
 import sys
 import time
 import traceback
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
 import aiohttp
@@ -473,7 +473,7 @@ class App:
                 if not built:
                     continue
                 ok += 1
-                self._observe_airfields(built, t0)
+                self._observe_airfields(built, t0, states)
                 self.counters[self.active_source] += 1
                 for p in built:
                     await self._observe(p, states, t0)
@@ -493,7 +493,7 @@ class App:
                                  route_files=self.route_files, origins=self.origins, source=self.active_source,
                                  recent=af.recent if af else None, rare=self.rare, noted=noted)
 
-    def _observe_airfields(self, panels: list[Panel], t0: float) -> None:
+    def _observe_airfields(self, panels: list[Panel], t0: float, states: Iterable[State] = ()) -> None:
         """Je Flughafen einmal nachführen (Landefolge, Abflüge, Landerichtung: in allen seinen Panels gleich) und
         den Panels die letzte Bewegung am Platz mitgeben; ohne Flughafen, wann zuletzt etwas am Himmel war."""
         seen: set[int] = set()
@@ -501,7 +501,7 @@ class App:
             af = p.airfield
             if af is not None and id(af) not in seen:
                 seen.add(id(af))
-                af.observe(p.model, t0)
+                af.observe(p.model, t0, states, p.cfg.airport_alt_m)
         for p in panels:
             if p.model.flights or p.model.nearby:
                 p.last_traffic = t0

@@ -55,6 +55,7 @@ Rendered with demo data (`tools/screenshots.py`), in the same LED look as the br
 | **1 In view** | flight (layout C/A/B) | airline or private aircraft (grey symbol without logo), route, type; rotating minutes to landing, altitude and speed, distance and track, callsign; sky dots in landing order | in the view field or entering it before the next fetch. If `MAX_FLIGHTS` isn't enough: arrivals and departures here before overflights, airlines first |
 | **2 Airport traffic** | `departures` | "↑ Abflug BER", runway; up to two flights with destination and taxiing / taking off / "2 min ago" | on the ground with a route from here (taxiing from 5 kt, taking off from 40 kt), or airborne below 3000 m, climbing, moving away, departed at most ~5 min ago |
 | | `arrivals` | "↓ Landung BER", runway; the next two with origin and minutes | in the landing sequence, landing within 15 minutes |
+| | `goaround` | "Durchgestartet!" with airline and callsign | an aircraft descending on short final climbs again instead of landing; for 5 minutes, urgent for the first 2 |
 | | `next` | next plane: "visible in ~3 min" (time until it enters the view field, not until landing), side of the window (← →) | enters the view field in 15 s to 10 min, urgent below 3 min; arrivals computed along the final approach |
 | | `runway_change` | runway change and what it means for the window | up to 1 h after a change (confirmed by three fetches in a row) |
 | **3 Quiet** | `radar` | all-round view, view field as a band, dots by direction and elevation; the nearest blinks | aircraft in range |

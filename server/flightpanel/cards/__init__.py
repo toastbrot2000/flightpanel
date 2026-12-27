@@ -35,6 +35,8 @@ CARDS = [
          demo=traffic.next_demo),
     Card("runway_change", runway.runway_change_cond, runway.runway_change_draw, tier=2, group="nützlich",
          demo=runway.runway_change_demo),
+    Card("goaround", traffic.goaround_cond, traffic.goaround_draw, weight=3.0, tier=2, group="nützlich",
+         demo=traffic.goaround_demo),
     # Stufe 3: wenig los; Saison an ihren Tagen auch, wenn etwas los ist
     Card("clock", sky.clock_cond, sky.clock_draw, tier=3, group="uhr"),
     Card("radar", traffic.radar_cond, traffic.radar_draw, weight=1.5, tier=3, group="nützlich", live=True,
@@ -71,6 +73,7 @@ ABOUT = {
     "alert": ("Notfall in der Nähe", "Ein Flugzeug in der Nähe meldet einen Notfall. Kommt vor allem anderen."),
     "departures": ("Abflüge", "Wer gerade am Flughafen startet oder eben gestartet ist."),
     "arrivals": ("Landefolge", "Wer als Nächstes landet, mit Herkunft und Minuten bis zum Aufsetzen."),
+    "goaround": ("Durchgestartet", "Wenn ein Flugzeug die Landung abbricht und noch einmal herumfliegt."),
     "next": ("Gleich im Blick", "Welches Flugzeug als Nächstes ins Sichtfeld kommt, und wann."),
     "runway_change": ("Pistenwechsel", "Wenn am Flughafen die Landerichtung gewechselt hat."),
     "clock": ("Uhr", "Uhrzeit und Datum."),

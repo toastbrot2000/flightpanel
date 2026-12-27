@@ -9,20 +9,27 @@ hängen nur vom Flughafen ab, nicht vom Fenster.
                   Verkehr sie zuletzt bestätigt hat (course_seen). Liegt in der Datenbank (state "course:<IATA>";
                   aus der Zeit mit einem Flughafen für alle "course", einmalig übernommen) und übersteht Neustarts;
                   nach einem Neustart ist sie auch der erste Startwert.
+  go_around       wer zuletzt durchgestartet ist (Karte "goaround"): kurz vor der Bahn im Sinkflug, wenig später
+                  deutlich höher und im Steigen. Die Idee stammt aus Glideslope (github.com/SamHoughton/Glideslope).
   last_move       letzter Start oder letzte Landung am Platz (idle.Ctx.quiet: erst danach Spielereien)"""
 
 import logging
 import time
+from collections.abc import Iterable
 
 from .airport import Recent
 from .db import Db
 from .geo import angle_diff
-from .model import DisplayModel
+from .model import DisplayModel, State
 from .storage import is_number
 
 log = logging.getLogger("airfield")
 
 COURSE_CONFIRM = 3      # so viele Abrufe in Folge, bis eine neue Landerichtung gilt
+FINAL_S = 75            # Landezeit darunter und im Sinkflug: im Endanflug
+FINAL_M = 600           # ... und so tief über dem Platz, sonst überquert er ihn nur
+CLIMB_WITHIN_S = 150    # so lange danach zählt ein Steigflug als Durchstarten
+CLIMB_M, CLIMB_MS = 150, 3.0        # ... um so viel über den tiefsten Punkt, mit so viel Steigen
 LANDED_S = 90           # Landezeit darunter zählt als Bewegung am Platz
 
 
@@ -41,6 +48,8 @@ class Airfield:
         self.key = f"course:{iata}" if iata else "course"
         self.recent = Recent()
         self.last_move = 0.0
+        self.go_around: dict | None = None      # {"icao24", "callsign", "airline", "at"}
+        self._final: dict[str, tuple[float, float, dict]] = {}      # icao24 -> (tiefste Höhe, wann, Landender)
         self.course: float | None = None
         self.prev_course: float | None = None
         self.course_since = 0.0
@@ -73,13 +82,38 @@ class Airfield:
         self.landing_course = self.course
         self.dirty = True
 
-    def observe(self, model: DisplayModel, now: float) -> None:
-        """Einen Abruf einrechnen, einmal je Abruf; aus welchem Panel das Modell kommt, ist gleich."""
-        self.recent.update(model.arrivals, model.departures, model.generated_at)
+    def observe(self, model: DisplayModel, now: float, states: Iterable[State] = (),
+                field_alt_m: float = 0.0) -> None:
+        """Einen Abruf einrechnen, einmal je Abruf; aus welchem Panel das Modell kommt, ist gleich. states: alle
+        Flugzeuge des Abrufs, field_alt_m die Höhe des Flughafens."""
+        self._go_arounds(model, now, states, field_alt_m)
+        arrivals, departures, again = model.arrivals, model.departures, self.go_around
+        if again and now - again["at"] < Recent.KEEP_S:         # steigt, startet aber nicht: landet weiter hier
+            departures = [d for d in departures if d["icao24"] != again["icao24"]]
+            if again["at"] == now:
+                arrivals = [*arrivals, again]
+        self.recent.update(arrivals, departures, model.generated_at)
         self.landing_course = model.landing_course
         if model.departures or any(a["eta_s"] <= LANDED_S for a in model.arrivals):
             self.last_move = now
         self._course(model, now)
+
+    def _go_arounds(self, model: DisplayModel, now: float, states: Iterable[State], field_alt_m: float) -> None:
+        landing = {a["icao24"]: a for a in model.arrivals if a["eta_s"] <= FINAL_S}
+        self._final = {k: v for k, v in self._final.items() if now - v[1] <= CLIMB_WITHIN_S}
+        for s in states:
+            if s.on_ground or s.alt_m is None:
+                self._final.pop(s.icao24, None)
+                continue
+            vrate, seen = s.vrate_ms or 0.0, self._final.get(s.icao24)
+            if seen and vrate >= CLIMB_MS and s.alt_m >= seen[0] + CLIMB_M:
+                del self._final[s.icao24]
+                a = seen[2]
+                self.go_around = {"icao24": s.icao24, "callsign": a["callsign"], "airline": a["airline"], "at": now}
+                log.info("Durchgestartet: %s", a["callsign"])
+            elif (s.icao24 in landing and s.alt_m - field_alt_m < FINAL_M and vrate < -1.0
+                  and (seen is None or s.alt_m <= seen[0])):
+                self._final[s.icao24] = (s.alt_m, now, landing[s.icao24])
 
     def _course(self, model: DisplayModel, now: float) -> None:
         c = model.landing_course
