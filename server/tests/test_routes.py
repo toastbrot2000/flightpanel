@@ -232,6 +232,11 @@ def test_hexdb_does_not_turn_an_arrival_into_a_departure():
         s = state(cs="EWG77", lat=lat, lon=lon, alt=2000, track=249, vrate=vrate)
         f = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=only_out)).flights[0]
         assert f.dest == dest
+    only_in = Hex(Stop("NCE", *NCE), Stop("BER", *BER))
+    lat, lon = destination(BER[0], BER[1], 249, 12)
+    s = state(cs="EWG77", lat=lat, lon=lon, alt=1500, track=249, vrate=10)
+    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=only_in))
+    assert m.flights[0].status == "DEP" and not m.arrivals and m.departures
 
 
 def test_hexdb_answers_are_checked_and_cached(tmp_path):
