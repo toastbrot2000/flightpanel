@@ -48,12 +48,6 @@ log = logging.getLogger("build")
 
 AROUND_MAX = 60         # so viele Flugzeuge bekommt der Kompass der Webseite höchstens (DisplayModel.around)
 
-# Wann eine Route von hexdb zur Bewegung passt (_Builder._moves_along)
-NEAR_ORIGIN_KM = 100    # so nah am Anfang der Route muss das Flugzeug steigen
-NEAR_DEST_KM = 25       # so nah am Ziel zählt nur das Sinken, nicht der Kurs
-TOWARDS_DEG = 45        # sonst darf der Kurs so weit vom Ziel abweichen
-CLIMB_M_PER_KM = 200    # steiler steigt und ...
-DESCENT_M_PER_KM = 80   # ... steiler sinkt niemand; mit etwas Luft, siehe dort
 SHORTLIST = 8          # so viele Kandidaten werden per Route als Airline oder nicht eingeordnet
 EMERGENCY = {"7700": "NOTFALL", "7600": "FUNKAUSFALL", "7500": "ENTFÜHRUNG"}
 
@@ -68,7 +62,7 @@ def _towards_airport(cfg: Config, s: State) -> bool:
 async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, dict],
                       horizon_s: float = 0, prev_course: float | None = None, issues: Issues | None = None,
                       route_files=None, origins=None, source: str = "live", recent: Recent | None = None,
-                      rare: dict | None = None, noted: set[str] | None = None, hexdb=None) -> DisplayModel:
+                      rare: dict | None = None, noted: set[str] | None = None) -> DisplayModel:
     """adsb: adsbdb.AdsbDb (Routen, Flugzeugtypen). names: data/airlines.json.
     horizon_s: Zeit bis zum nächsten Abruf, für die Sichtfeld-Vorschau.
     prev_course: Landerichtung vom letzten Abruf, falls gerade niemand landet.
@@ -79,7 +73,7 @@ async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, d
     rare: seltene Typen und Betreiber (data.load_rare), für Flight.rare.
     noted: was in diesem Abruf schon nach /issues gemeldet ist. Panels, die im selben Abruf ihr Modell bauen, teilen es
     (main.App._poll): So zählt jede Auffälligkeit einmal je Abruf, nicht je Panel."""
-    b = _Builder(cfg, adsb, names, issues, origins, recent, rare, noted, hexdb)
+    b = _Builder(cfg, adsb, names, issues, origins, recent, rare, noted)
     if route_files is not None:
         # nur, wer eine Route brauchen kann, nicht der ganze Statistik-Abruf (SCAN_RADIUS_KM)
         b.stops = await route_files.routes([
@@ -221,8 +215,6 @@ def _arrivals(states: list[State], seq: dict[str, int], etas: dict[str, float], 
         route = routes.get(s.callsign, {})
         if not route_plausible(route, s.lat, s.lon):
             route = {}
-        elif route.get("unsure"):                       # ohne Flugspur lieber keine Herkunft
-            route = {**route, "origin": ""}
         code = callsign_airline(s.callsign)
         out.append({"callsign": s.callsign, "icao24": icao, "seq": pos, "eta_s": round(etas[icao]),
                     "airline": short_airline(route.get("airline", ""), route.get("airline_icao") or code, names)
@@ -235,8 +227,7 @@ class _Builder:
     """Was alle Schritte eines Abrufs brauchen: Quellen, Stationen der Flüge, Landefolge."""
 
     def __init__(self, cfg: Config, adsb, names: dict[str, dict], issues: Issues | None, origins,
-                 recent: Recent | None = None, rare: dict | None = None, noted: set[str] | None = None,
-                 hexdb=None):
+                 recent: Recent | None = None, rare: dict | None = None, noted: set[str] | None = None):
         self.cfg = cfg
         self.adsb = adsb
         self.names = names
@@ -244,15 +235,14 @@ class _Builder:
         self.origins = origins
         self.recent = recent
         self.rare = rare or {"types": {}, "callsigns": {}}
-        self.hexdb = hexdb
-        self.back: dict[str, dict] = {}      # Callsign -> Route des Hinflugs, wenn es gerade zurückfliegt
+        self.back: dict[str, dict] = {}      # Callsign -> Route, gegen die es gerade fliegt (flying_away)
         self.stops: dict[str, list] = {}     # Stationen aus den Streckenlisten, pro Callsign
         self.seq: dict[str, int] = {}        # icao24 -> Platz in der Landefolge
         self.etas: dict[str, float] = {}     # icao24 -> Sekunden bis zum Aufsetzen
         self._noted: set[str] = set() if noted is None else noted   # in diesem Abruf schon nach /issues gemeldet
 
     async def route_for(self, s: State) -> dict:
-        """Route von adsbdb, Teilstrecke aus den Streckenlisten, wenn sie zur Position passt, sonst aus hexdb. Eine
+        """Route von adsbdb, Teilstrecke aus den Streckenlisten, wenn sie zur Position passt. Eine
         Strecke ab hier für ein Flugzeug, das hier landet, ist der Hinflug: weg damit
         (Herkunft dann aus der Flugspur). Kennt adsbdb das Callsign nicht, kommt der
         Betreibername zum Code dazu (AWH91J -> Aerowest), nur als Name: Airline oder
@@ -267,43 +257,13 @@ class _Builder:
         leg = leg_route(self.stops.get(s.callsign) or [], s, self.cfg.local_airport_iata, hint)
         if leg and route_plausible(leg, s.lat, s.lon) and (self._fits(leg, s) or not self._fits(route, s)):
             route = {**route, **leg}
-        if self.hexdb is not None and code and s.squawk not in EMERGENCY and not self._fits(route, s):
-            leg = leg_route(await self.hexdb.stops(s.callsign), s, self.cfg.local_airport_iata, hint)
-            if leg and route_plausible(leg, s.lat, s.lon) and self._moves_along(leg, s, hint):
-                route = {**route, **leg, "unsure": True}
-        away = route_plausible(route, s.lat, s.lon) and flying_away(route, s)
+        # Fliegt es unterwegs auf den Anfang der Route zu, ist sie der Hinflug. Im Notfall kehrt es eher um.
+        away = s.squawk not in EMERGENCY and route_plausible(route, s.lat, s.lon) and flying_away(route, s)
         if away:
             self.back[s.callsign] = route
         if away or returning(self.cfg, s, route, hint):
             route = {k: v for k, v in route.items() if k not in ("origin", "dest", "origin_pos", "dest_pos")}
         return route
-
-    def _moves_along(self, route: dict, s: State, hint: str | None) -> bool:
-        """Bewegt sich das Flugzeug so, wie die Route es sagt? hexdb kennt oft nur eine Richtung oder eine alte Strecke,
-        darum zählt sie im Zweifel nicht: Landet oder startet es hier (hint), muss sie hier enden oder beginnen. Die
-        Höhe muss zu Anfang und Ziel passen. Nah am Anfang muss es steigen, dicht am Ziel sinken, und außer im Anflug
-        ungefähr aufs Ziel zufliegen; am Boden und bis es eingedreht hat, bleibt das Ziel offen."""
-        home, vrate = self.cfg.local_airport_iata, s.vrate_ms or 0
-        if (hint == "arr" and route["dest"] != home) or (hint == "dep" and route["origin"] != home):
-            return False
-        if s.on_ground:
-            return hint == "arr"
-        if s.alt_m is None or s.track_deg is None:
-            return False
-        if (home not in (route["origin"], route["dest"]) and s.alt_m < TERMINAL_ALT_M
-                and haversine_km(self.cfg.airport_lat, self.cfg.airport_lon, s.lat, s.lon) < APPROACH_AREA_KM):
-            return False
-        from_origin, to_dest = (haversine_km(s.lat, s.lon, *route[k]) for k in ("origin_pos", "dest_pos"))
-        if s.alt_m > 1000 + CLIMB_M_PER_KM * from_origin or s.alt_m > 3000 + DESCENT_M_PER_KM * to_dest:
-            return False                                # überfliegt den Flughafen
-        off = angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *route["dest_pos"]))
-        if hint == "arr":                               # waagerecht vom Platz weg: vielleicht doch ein Start
-            return vrate <= -1.0 or (vrate < 1.0 and off < 90)
-        if to_dest < NEAR_DEST_KM:
-            return vrate <= -1.0
-        if from_origin < min(NEAR_ORIGIN_KM, to_dest) and vrate < (-1.0 if hint == "dep" else 1.0):
-            return False
-        return off <= TOWARDS_DEG
 
     @staticmethod
     def _fits(route: dict, s: State) -> bool:
@@ -384,12 +344,9 @@ class _Builder:
                             pos=[round(s.lat, 2), round(s.lon, 2)])
             origin = dest = ""
         # Herkunft aus der Flugspur, wenn keine Datenbank sie kennt (EJU9047: Spur beginnt
-        # in Orly) oder nur hexdb: Widerspricht die Spur, ist dessen Strecke veraltet. Nur für Flüge mit
-        # Betreiber-Callsign; Landende enden hier.
-        if (not origin or route.get("unsure")) and self.origins is not None and callsign_airline(s.callsign):
+        # in Orly). Nur für Flüge mit Betreiber-Callsign; Landende enden hier.
+        if not origin and self.origins is not None and callsign_airline(s.callsign):
             o = await self.origins.origin(s.icao24, s.callsign)
-            if o and route.get("unsure") and o["origin"] != origin:
-                origin = dest = ""
             # Beginnt die Spur am eigenen Platz, wäre "BER→BER" nichts wert: Wer sinkt oder auf den Platz zufliegt,
             # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt flach (Ziel offen).
             home = bool(o) and o["origin"] == cfg.local_airport_iata
@@ -398,7 +355,7 @@ class _Builder:
                 back = self.back.get(s.callsign, {})
                 if not dest and not home and s.icao24 in self.seq:
                     dest = cfg.local_airport_iata
-                elif not dest and back.get("dest") == origin:       # laut Spur am Ziel des Hinflugs gestartet: zurück
+                elif not dest and back.get("dest") == origin:       # am Ziel des Hinflugs gestartet: Rückflug
                     dest = back["origin"]
                 elif not dest and back.get("origin") == origin:     # doch der Hinflug, es kehrt unterwegs um
                     dest = back["dest"]

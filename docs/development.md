@@ -68,7 +68,7 @@ server/flightpanel/
   data.py        bundled data; storage.py atomic file writes
   issues.py      anomaly collection (/issues); cache.py responses with expiry; selfcheck.py trust-list check
 
-  sources        adsblol.py, opensky.py (aircraft), routes.py, adsbdb.py, hexdb.py (routes),
+  sources        adsblol.py, opensky.py (aircraft), routes.py, adsbdb.py (routes),
                  origins.py (origin from the flight track), metar.py (weather), sun.py (position of the sun), astro.py (sun times, ISS),
                  logos.py, logo_image.py, fetch_logos.py (logos)
   model.py       State (one aircraft from a source), Flight (for the panel), DisplayModel

@@ -11,7 +11,6 @@ from flightpanel.cache import Cache
 from flightpanel.data import load_airports
 from flightpanel.db import Db
 from flightpanel.geo import destination
-from flightpanel.hexdb import HexDb
 from flightpanel.routes import RouteFiles, Stop, leg_route, normalize, stops_of
 
 NCE = (43.6584, 7.2159)
@@ -158,18 +157,10 @@ def test_a_sightseeing_flight_does_not_come_from_its_destination():
 LYS = (45.7256, 5.0811)
 
 
-class Hex:
-    def __init__(self, *found):
-        self.found, self.asked = list(found), []
-
-    async def stops(self, callsign):
-        self.asked.append(callsign)
-        return self.found
-
-
-def _over(track, alt=9000):
+def _over(track, alt=9000, squawk=""):
     """Auf halber Strecke zwischen BER und NCE."""
-    return state(cs="EWG77", lat=(BER[0] + NCE[0]) / 2, lon=(BER[1] + NCE[1]) / 2, alt=alt, track=track)
+    return state(cs="EWG77", lat=(BER[0] + NCE[0]) / 2, lon=(BER[1] + NCE[1]) / 2, alt=alt, track=track,
+                 squawk=squawk)
 
 
 def _wide():
@@ -198,16 +189,11 @@ def test_a_route_against_the_heading_is_the_outbound_flight():
     assert _flight(_over(15), adsb) == ("", "")
     assert _flight(_over(15), adsb, origins=Origins("NCE", NCE)) == ("NCE", "BER")
     assert _flight(_over(15, alt=3000), adsb) == ("BER", "NCE")         # tief: Der Kurs sagt nichts
+    # Laut Spur in BER gestartet oder im Notfall: Es kehrt um, die Route stimmte
+    assert _flight(_over(15), adsb, origins=Origins("BER", BER)) == ("BER", "NCE")
+    assert _flight(_over(15, squawk="7700"), adsb) == ("BER", "NCE")
     # Start nicht am Ziel des Hinflugs: Ziel offen
     assert _flight(_over(15), adsb, origins=Origins("LYS", LYS)) == ("LYS", "")
-
-
-def test_hexdb_is_asked_only_without_a_fitting_route():
-    fits, wrong = Hex(Stop("NCE", *NCE), Stop("BER", *BER)), Hex(Stop("LIS", 38.77, -9.13), Stop("OPO", 41.24, -8.68))
-    assert _flight(_over(195), FakeAdsb(ONLY_OUTBOUND), hexdb=fits) == ("BER", "NCE") and not fits.asked
-    assert _flight(_over(15), FakeAdsb(ONLY_OUTBOUND), hexdb=fits) == ("NCE", "BER")
-    assert _flight(_over(15), FakeAdsb(), hexdb=fits) == ("NCE", "BER")
-    assert _flight(_over(15), FakeAdsb(), hexdb=wrong) == ("", "")
 
 
 def test_the_right_direction_wins_whichever_source_has_it():
@@ -225,114 +211,6 @@ def test_a_detour_is_not_the_way_back():
     assert not flying_away(route, state(lat=56, lon=24, alt=10000, track=180))
 
 
-def test_hexdb_does_not_turn_an_arrival_into_a_departure():
-    lat, lon = destination(BER[0], BER[1], 69, 25)
-    only_out = Hex(Stop("BER", *BER), Stop("NCE", *NCE))
-    for vrate, dest in ((0, ""), (8, "NCE")):
-        s = state(cs="EWG77", lat=lat, lon=lon, alt=2000, track=249, vrate=vrate)
-        f = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=only_out)).flights[0]
-        assert f.dest == dest
-    only_in = Hex(Stop("NCE", *NCE), Stop("BER", *BER))
-    lat, lon = destination(BER[0], BER[1], 249, 12)
-    s = state(cs="EWG77", lat=lat, lon=lon, alt=1500, track=249, vrate=10)
-    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=only_in))
-    assert m.flights[0].status == "DEP" and not m.arrivals and m.departures
-
-
-MUC = (48.3538, 11.7861)
-WAW, DUS = (52.1657, 20.9671), (51.2895, 6.7668)
-
-
-def test_the_track_beats_an_old_route_from_hexdb():
-    class Origins:
-        async def origin(self, icao24, callsign):
-            return {"origin": "ORY", "origin_pos": [48.7253, 2.3594]}
-
-    lat, lon = destination(BER[0], BER[1], 69, 15)
-    s = state(cs="EJU9047", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
-    old = Hex(Stop("BSL", 47.59, 7.53), Stop("BER", *BER))
-    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=old, origins=Origins()))
-    assert (m.flights[0].origin, m.flights[0].dest) == ("ORY", "BER") and m.arrivals[0]["origin"] == ""
-    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=old))
-    assert (m.flights[0].origin, m.flights[0].dest) == ("BSL", "BER")
-
-
-def test_hexdb_counts_only_with_the_movement():
-    """Kennt hexdb nur die andere Richtung oder eine alte Strecke, bleibt die Route offen."""
-    from flightpanel.build import _Builder
-    b = _Builder(make_cfg(), FakeAdsb(), NAMES, None, None)
-
-    def fits(o, d, s, hint=None):
-        return b._moves_along({"origin": o[0], "dest": d[0], "origin_pos": o[1], "dest_pos": d[1]}, s, hint)
-
-    ber, nce, muc = ("BER", BER), ("NCE", NCE), ("MUC", MUC)
-    out = [state(lat=p[0], lon=p[1], alt=alt, track=200, vrate=10)
-           for p, alt in ((destination(*BER, 200, 30), 3200), (destination(*BER, 200, 65), 5500))]
-    assert all(fits(ber, nce, s) and not fits(nce, ber, s) for s in out)
-    assert all(fits(ber, nce, s, "dep") and not fits(nce, ber, s, "dep") for s in out)
-    to_muc = state(lat=47.9, lon=10.0, alt=6500, track=70, vrate=-6)
-    assert fits(nce, muc, to_muc) and not fits(muc, nce, to_muc)
-    final = state(lat=destination(*BER, 69, 10)[0], lon=destination(*BER, 69, 10)[1], alt=600, track=249, vrate=-4)
-    for hint in (None, "arr"):
-        assert fits(nce, ber, final, hint) and not fits(("WAW", WAW), ("DUS", DUS), final, hint)
-    assert not fits(nce, ber, out[0], "arr")
-    lat, lon = destination(*BER, 10, 40)
-    assert not fits(ber, nce, state(lat=lat, lon=lon, alt=3500, track=10, vrate=8), "dep")          # nach Norden
-    lat, lon = destination(*MUC, 0, 40)
-    assert not fits(nce, muc, state(lat=lat, lon=lon, alt=3700, track=0))                           # weg von MUC
-    gva, ham = ("GVA", (46.2381, 6.109)), ("HAM", HAM)
-    cross = [state(lat=47.9, lon=10.0, alt=11000, track=t) for t in (85, 270, 355)]
-    assert [fits(gva, ham, s) for s in cross] == [False, False, True]
-    ground = state(lat=BER[0], lon=BER[1], alt=48, ground=True)
-    assert not any(fits(ber, nce, ground, h) for h in (None, "dep", "arr"))      # am Boden sagt nichts, ob sie stimmt
-    lat, lon = destination(*BER, 250, 10)
-    climb = state(lat=lat, lon=lon, alt=1500, track=290, vrate=10)
-    cph = ("CPH", (55.6179, 12.656))
-    assert not fits(ber, cph, climb, "dep") and not fits(ber, nce, climb, "dep")   # noch nicht eingedreht
-    assert fits(ber, nce, state(lat=lat, lon=lon, alt=1500, track=200, vrate=10), "dep")
-
-
-def test_hexdb_near_home_needs_the_right_height_and_climb():
-    from flightpanel.build import _Builder
-    b = _Builder(make_cfg(), FakeAdsb(), NAMES, None, None)
-
-    def fits(o, d, bearing, km, hint=None, **kw):
-        lat, lon = destination(*BER, bearing, km)
-        return b._moves_along({"origin": o[0], "dest": d[0], "origin_pos": o[1], "dest_pos": d[1]},
-                              state(lat=lat, lon=lon, **kw), hint)
-
-    ber, nce, muc, waw = ("BER", BER), ("NCE", NCE), ("MUC", MUC), ("WAW", WAW)
-    # Gegenanflug nach Westen: Sinkflug, also kein Start nach Nizza
-    assert not any(fits(ber, nce, 330, km, alt=alt, track=240, vrate=-6) for km, alt in ((34, 3600), (28, 3100)))
-    # Anflug von Westen, waagerecht: kein Start nach Warschau
-    assert not any(fits(ber, waw, 270, km, alt=2700, track=88, vrate=0) for km in (42, 34, 28))
-    # Überflug in Reiseflughöhe landet und startet hier nicht
-    assert not any(fits(muc, ber, 190, km, alt=11000, track=10, vrate=0) for km in (60, 38, 30))
-    assert not fits(ber, waw, 90, 28, alt=11000, track=88, vrate=2)
-    # Start, der waagerecht fliegt und darum als Landung gilt
-    assert not fits(nce, ber, 249, 12, "arr", alt=1500, track=249, vrate=0)
-    # Richtig bleibt richtig: Sinkflug aus der Reise, waagerecht im Anflug, waagerecht nach dem Start
-    assert fits(nce, ber, 210, 130, alt=9000, track=30, vrate=-8)
-    assert fits(nce, ber, 210, 35, "arr", alt=2000, track=30, vrate=0)
-    assert fits(ber, nce, 210, 35, "dep", alt=3000, track=210, vrate=0)
-
-
-def test_turning_back_keeps_the_route_the_track_confirms():
-    class Origins:
-        async def origin(self, icao24, callsign):
-            return {"origin": "BER", "origin_pos": list(BER)}
-
-    out = {"origin": "BER", "dest": "NCE", "origin_pos": list(BER), "dest_pos": list(NCE)}
-    adsb = FakeAdsb({"EWG77": out})
-    back = Hex(Stop("NCE", *NCE), Stop("BER", *BER))
-    lat, lon = destination(*BER, 210, 420)
-    for squawk, origins, route in (("", Origins(), ("BER", "NCE")), ("", None, ("NCE", "BER")),
-                                   ("7700", None, ("", ""))):
-        s = state(cs="EWG77", lat=lat, lon=lon, alt=5500, track=25, vrate=0, squawk=squawk)
-        f = asyncio.run(build_model(make_cfg(radius_km=800), [s], adsb, NAMES, hexdb=back, origins=origins)).flights
-        assert (f[0].origin, f[0].dest) == route
-
-
 def test_track_adds_the_origin_and_keeps_a_known_destination():
     class Origins:
         async def origin(self, icao24, callsign):
@@ -342,49 +220,6 @@ def test_track_adds_the_origin_and_keeps_a_known_destination():
     adsb = FakeAdsb({"EWG77": {"origin": "", "dest": "NCE"}})
     f = asyncio.run(build_model(make_cfg(), [s], adsb, NAMES, origins=Origins())).flights[0]
     assert (f.origin, f.dest) == ("CPH", "NCE")
-
-
-def test_arrivals_keep_the_operator_name_without_an_origin():
-    lat, lon = destination(*BER, 69, 15)
-    s = state(cs="SVI8222", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
-    adsb = FakeAdsb(airlines={"SVI": "Sundance Express Ltd"})
-    m = [asyncio.run(build_model(make_cfg(), [s], adsb, NAMES, hexdb=h)).arrivals[0]
-         for h in (None, Hex(Stop("NCE", *NCE), Stop("BER", *BER)))]
-    assert m[0]["airline"] == m[1]["airline"] != "SVI8222" and m[1]["origin"] == ""
-
-
-def test_hexdb_answers_are_checked_and_cached(tmp_path):
-    class Answer:
-        def __init__(self, status, body):
-            self.status, self.body = status, body
-
-        async def json(self, content_type=None):
-            return self.body
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-    class Session:
-        def __init__(self, *answers):
-            self.answers, self.urls = list(answers), []
-
-        def get(self, url, **kw):
-            self.urls.append(url)
-            return self.answers.pop(0)
-
-    session = Session(Answer(200, {"flight": "EWG77", "route": "EDDB-LFMN"}), Answer(404, {}), Answer(200, ["x"]),
-                      Answer(503, {}))
-    hexdb = HexDb(session, Cache(Db(str(tmp_path / "f.db"))), load_airports(DATA))
-    assert [s.iata for s in asyncio.run(hexdb.stops("EWG77"))] == ["BER", "NCE"]
-    assert [s.iata for s in asyncio.run(hexdb.stops("EWG77"))] == ["BER", "NCE"] and len(session.urls) == 1
-    assert asyncio.run(hexdb.stops("EWG78")) == [] == asyncio.run(hexdb.stops("EWG79")) and not hexdb.last_error
-    assert asyncio.run(hexdb.stops("EWG80")) == [] and hexdb.last_error == "HTTP 503"
-    session.answers.append(Answer(403, {}))
-    assert asyncio.run(hexdb.stops("EWG81")) == [] == asyncio.run(hexdb.stops("EWG82")) and len(session.urls) == 5
-    assert asyncio.run(hexdb.stops("../x")) == [] == asyncio.run(hexdb.stops("DEABC")) and len(session.urls) == 5
 
 
 def test_round_trip_takes_the_leg_the_plane_is_on():
