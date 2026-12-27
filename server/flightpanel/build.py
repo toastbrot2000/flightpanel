@@ -214,7 +214,7 @@ def _arrivals(states: list[State], seq: dict[str, int], etas: dict[str, float], 
     for icao, pos in sorted(seq.items(), key=lambda kv: kv[1]):
         s = by_icao[icao]
         route = routes.get(s.callsign, {})
-        if not route_plausible(route, s.lat, s.lon):
+        if route.get("unsure") or not route_plausible(route, s.lat, s.lon):     # ohne Flugspur lieber keine Herkunft
             route = {}
         code = callsign_airline(s.callsign)
         out.append({"callsign": s.callsign, "icao24": icao, "seq": pos, "eta_s": round(etas[icao]),
@@ -263,7 +263,7 @@ class _Builder:
         if self.hexdb is not None and code and not self._fits(route, s):
             leg = leg_route(await self.hexdb.stops(s.callsign), s, self.cfg.local_airport_iata, hint)
             if leg and route_plausible(leg, s.lat, s.lon) and self._moves_along(leg, s, hint):
-                route = {**route, **leg}
+                route = {**route, **leg, "unsure": True}
         away = route_plausible(route, s.lat, s.lon) and flying_away(route, s)
         if away:
             self.back[s.callsign] = route
@@ -277,14 +277,16 @@ class _Builder:
         der Nähe ihres Ziels darf es nicht steigen, in der Nähe ihres Anfangs muss es das. Dazwischen entscheidet der
         Kurs. Am Boden sagt nur hint etwas."""
         home = self.cfg.local_airport_iata
+        climbing = (s.vrate_ms or 0) >= 1.0
         if hint is not None or s.on_ground:
+            if hint == "arr" and climbing:              # hint irrt, wenn ein Start kurz flach fliegt
+                return False
             return hint is not None and route["dest" if hint == "arr" else "origin"] == home
         if (home not in (route["origin"], route["dest"]) and (s.alt_m or 0) < TERMINAL_ALT_M
                 and haversine_km(self.cfg.airport_lat, self.cfg.airport_lon, s.lat, s.lon) < APPROACH_AREA_KM):
             return False
         near_origin, near_dest = (haversine_km(s.lat, s.lon, *route[k]) < NEAR_END_KM
                                   for k in ("origin_pos", "dest_pos"))
-        climbing = (s.vrate_ms or 0) >= 1.0
         if near_origin or near_dest:
             return near_origin != near_dest and climbing == near_origin
         return (s.track_deg is not None
@@ -369,9 +371,12 @@ class _Builder:
                             pos=[round(s.lat, 2), round(s.lon, 2)])
             origin = dest = ""
         # Herkunft aus der Flugspur, wenn keine Datenbank sie kennt (EJU9047: Spur beginnt
-        # in Orly). Nur für Flüge mit Betreiber-Callsign; Landende enden hier.
-        if not origin and self.origins is not None and callsign_airline(s.callsign):
+        # in Orly) oder nur hexdb: Widerspricht die Spur, ist dessen Strecke veraltet. Nur für Flüge mit
+        # Betreiber-Callsign; Landende enden hier.
+        if (not origin or route.get("unsure")) and self.origins is not None and callsign_airline(s.callsign):
             o = await self.origins.origin(s.icao24, s.callsign)
+            if o and o["origin"] != origin:
+                origin = dest = ""
             # Beginnt die Spur am eigenen Platz, wäre "BER→BER" nichts wert: Wer sinkt oder auf den Platz zufliegt,
             # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt flach (Ziel offen).
             home = bool(o) and o["origin"] == cfg.local_airport_iata

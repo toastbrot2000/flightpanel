@@ -17,7 +17,7 @@ AIRLINER_CATEGORIES = {"A3", "A4", "A5", "A6"}
 NOT_RUNWAY_CATEGORIES = {"A7", "B1", "B2", "B3", "B4", "B6", "B7"}
 
 # flying_away: erst ab dieser Höhe und Entfernung von beiden Flughäfen sagt der Kurs etwas über die Strecke
-CRUISE_M, AWAY_KM, AWAY_DEG = 5000, 60, 120
+CRUISE_M, AWAY_KM, AWAY_DEG = 5000, 150, 120
 
 # Fällt aus langen Firmennamen weg: "Deutsche Lufthansa AG" -> "Lufthansa"
 _LEGAL_WORDS = {"AG", "GMBH", "LTD", "LIMITED", "PLC", "SA", "S.A.", "INC", "LLC", "CO", "COMPANY",

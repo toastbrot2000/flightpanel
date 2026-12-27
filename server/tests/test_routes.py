@@ -243,6 +243,20 @@ MUC = (48.3538, 11.7861)
 WAW, DUS = (52.1657, 20.9671), (51.2895, 6.7668)
 
 
+def test_the_track_beats_an_old_route_from_hexdb():
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "ORY", "origin_pos": [48.7253, 2.3594]}
+
+    lat, lon = destination(BER[0], BER[1], 69, 15)
+    s = state(cs="EJU9047", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
+    old = Hex(Stop("BSL", 47.59, 7.53), Stop("BER", *BER))
+    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=old, origins=Origins()))
+    assert (m.flights[0].origin, m.flights[0].dest) == ("ORY", "BER") and m.arrivals[0]["origin"] == ""
+    m = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=old))
+    assert (m.flights[0].origin, m.flights[0].dest) == ("BSL", "BER")
+
+
 def test_hexdb_counts_only_with_the_movement():
     """Kennt hexdb nur die andere Richtung oder eine alte Strecke, bleibt die Route offen."""
     from flightpanel.build import _Builder
@@ -261,6 +275,7 @@ def test_hexdb_counts_only_with_the_movement():
     final = state(lat=destination(*BER, 69, 10)[0], lon=destination(*BER, 69, 10)[1], alt=600, track=249, vrate=-4)
     for hint in (None, "arr"):
         assert fits(nce, ber, final, hint) and not fits(("WAW", WAW), ("DUS", DUS), final, hint)
+    assert not fits(nce, ber, out[0], "arr")
     ground = state(lat=BER[0], lon=BER[1], alt=48, ground=True)
     assert not fits(ber, nce, ground) and fits(ber, nce, ground, "dep") and not fits(ber, nce, ground, "arr")
 
