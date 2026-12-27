@@ -981,3 +981,21 @@ def test_trackers_exist_only_for_enabled_satellite_cards(tmp_path):
             await app.session.close()
 
     asyncio.run(run())
+
+
+def test_a_missing_operator_name_is_asked_for_again(tmp_path):
+    """adsbdb macht Pause, als ein unbekannter Betreiber zum ersten Mal vorbeikommt: Der Name kommt später."""
+    async def run():
+        app = App(make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False), env={})
+        try:
+            app.adsb = FakeAdsb()
+            s, t = state(cs="XQZ12"), time.time()
+            await app._observe(app.lan, [s], t)
+            assert app.lan.stats.dex["XQZ"]["name"] == "XQZ"
+            app.adsb.airlines["XQZ"] = "Aerowest"
+            await app._observe(app.lan, [s], t + 20)
+            assert app.lan.stats.dex["XQZ"]["name"] == "Aerowest" and app.lan.stats.unnamed([s]) == []
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())

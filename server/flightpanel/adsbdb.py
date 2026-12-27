@@ -13,6 +13,7 @@ import aiohttp
 
 from .cache import Cache
 from .issues import Issues, error_text
+from .pause import Pause
 
 log = logging.getLogger("adsbdb")
 
@@ -41,19 +42,32 @@ class AdsbDb:
         self.cache = cache
         self.issues = issues
         self.last_error: str | None = None
+        self.pause = Pause()
 
     async def _get(self, path: str) -> dict | list | None:
-        """Das Feld "response": ein Objekt, bei /airline eine Liste; None bei 404."""
+        """Das Feld "response": ein Objekt, bei /airline eine Liste; None bei 404. Wirft bei Fehlern; danach und in
+        der Pause (pause.py) kommt nichts in den Zwischenspeicher."""
+        if self.pause.active(path):
+            raise RuntimeError("adsbdb in Pause")
         try:
             async with self.session.get(f"{self.base}/{path}", timeout=aiohttp.ClientTimeout(total=10)) as r:
+                if r.status == 429:
+                    self.pause.rest()
+                elif r.status >= 500:
+                    self.pause.failed(path)
+                elif r.status >= 400:       # erreichbar, auch wenn sie mit dieser Frage nichts anfängt
+                    self.pause.worked()
                 if r.status == 404:
                     return None
                 r.raise_for_status()
                 j = await r.json()
+                self.pause.worked()         # erst jetzt: Manche schickt die Kopfzeilen und bleibt dann hängen
             self.last_error = None
             resp = j.get("response")
             return resp if isinstance(resp, dict | list) else None
         except Exception as e:
+            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError | aiohttp.ClientPayloadError):
+                self.pause.failed(path)
             self.last_error = error_text(e)
             log.warning("adsbdb %s: %s", path, self.last_error)
             if self.issues is not None:

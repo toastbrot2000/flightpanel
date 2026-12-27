@@ -119,10 +119,14 @@ class AdsbLol:
                 if attempt == len(ATTEMPT_TIMEOUTS_S) or not isinstance(e, RETRY_ON):
                     raise
                 log.info("%s: %s, zweiter Versuch", self.NAME, self.last_error)
+        if not isinstance(j, dict):                 # 200 ohne Inhalt: kein Erfolg
+            self.last_error = "leere Antwort"
+            raise RuntimeError(self.last_error)
+        states = [s for s in (parse(ac) for ac in j.get("ac") or []) if s is not None]
         self.last_ok = time.time()
         self.last_error = None
         self._backoff = 0
-        return [s for s in (parse(ac) for ac in j.get("ac") or []) if s is not None]
+        return states
 
     async def _get(self, url: str, limit: float) -> dict:
         wait = self._last_get + self.MIN_GAP_S - time.monotonic()

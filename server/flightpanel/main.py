@@ -520,7 +520,8 @@ class App:
         Abruf nicht kosten."""
         try:
             mine = [s for s in states if p.covers(s)]
-            for code in p.stats.observe(mine, p.model, t0):
+            new = p.stats.observe(mine, p.model, t0)
+            for code in dict.fromkeys(new + p.stats.unnamed(mine)):
                 if code in self.names:
                     self.logos.ensure(self.names[code]["iata"], code)
                 else:

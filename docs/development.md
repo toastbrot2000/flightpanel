@@ -81,6 +81,7 @@ server/flightpanel/
   emergency.py   emergency squawks count from the second fetch on
   stats.py       daily statistics, collection album, rare aircraft, lulls
   panel.py       one panel (settings, model, renderer, statistics) and the shared fetch radius
+  pause.py       a break for sources that do not answer
   mock.py        fictional flights for MOCK=1
 
   render.py      flight layouts, sky dots, frame bytes and PNG
