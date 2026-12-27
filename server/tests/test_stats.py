@@ -1,6 +1,7 @@
 """Statistik: Tag, Sammelalbum, Flaute, seltene Flugzeuge, Datenbank."""
 
 import time
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import pytest
@@ -92,6 +93,15 @@ def test_rare_sightings(tmp_path):
     assert st.rare_now(t + 600) == []
 
 
+def test_military_aircraft_are_no_new_airline(tmp_path):
+    st, t = mk(tmp_path), ts(2026, 10, 10, 12, 0)
+    tanker = replace(state(icao="m", cs="MMF12", actype="A332", category="A5"), military=True)
+    assert st.observe([tanker], DisplayModel(), t) == [] and "MMF" not in st.dex and st.today()["airlines"] == 0
+    assert st.rare_now(t)[0]["label"] == "Militär"
+    known = replace(state(icao="e", cs="EZY1"), military=True)      # Betreiber bekannt: der sagt mehr
+    assert st.observe([known], DisplayModel(), t) == ["EZY"] and len(st.rare_now(t)) == 1
+
+
 def test_extras_join_their_brand_once_listed(tmp_path):
     """Ein Exot, der inzwischen in airlines.json steht, zählt beim nächsten Start zur
     Marke statt doppelt (CXI: adsbdb sagte "Shanxi Airlines", es ist Corendon)."""
@@ -143,6 +153,8 @@ def test_high_visits_come_from_airlines_json():
     assert rare_match(rare, "QAF1", "A319") == ("Katar", "gov")
     assert rare_match(rare, "UAE45", "A388") == ("A380", "type")
     assert rare_match(rare, "DLH4AB", "A320") == ("", "")
+    assert rare_match(rare, "DUKE01", "C17", True) == ("Militär", "gov")
+    assert rare_match(rare, "GAF1", "A35K", True)[0] != "Militär"          # der Betreiber sagt mehr
 
 
 def test_small_operators_are_exotics_not_album(tmp_path):

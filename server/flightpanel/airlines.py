@@ -30,19 +30,29 @@ def callsign_airline(callsign: str) -> str:
     return ""
 
 
-def is_airline(callsign: str, route: dict, names: dict[str, dict], category: str = "") -> bool:
+def is_airline(callsign: str, route: dict, names: dict[str, dict], category: str = "",
+               military: bool = False) -> bool:
     """Linien-, Charter- und Frachtflüge. Private Flüge haben kein Airline-Callsign
     (DEABC), Rettung, Polizei und Militär stehen in airlines.json mit
     "airline": false (CHX31 = Christoph 31), Hubschrauber und Leichtflugzeuge
     erkennt adsb.lol an der Kategorie. Unbekannte Betreiber zählen, wenn adsbdb
     eine Route mit Airline kennt oder das Flugzeug groß ist (SVI8222, ein
-    ägyptischer Charter, A3); BFX1073, ein Businessjet ohne Route, zählt nicht."""
+    ägyptischer Charter, A3); BFX1073, ein Businessjet ohne Route, zählt nicht,
+    ein unbekannter Betreiber mit einem Militärflugzeug auch nicht."""
     code = callsign_airline(callsign)
     if not code or category in NON_AIRLINE_CATEGORIES:
         return False
     if code in names:
         return names[code]["airline"]
+    if military:
+        return False
     return bool(route.get("airline_icao")) or category in AIRLINER_CATEGORIES
+
+
+def unknown_military(callsign: str, military: bool, names: dict[str, dict]) -> bool:
+    """Ein Militärflugzeug, dessen Betreiber nicht in airlines.json steht: Dann ist "Militär" das Beste, was sich sagen
+    lässt. Sonst sagt der Eintrag mehr (Bundespolizei, easyJet)."""
+    return military and (callsign or "")[:3] not in names
 
 
 SHORT_NAME = 12   # Zeichen, die neben dem Logo in großer Schrift passen

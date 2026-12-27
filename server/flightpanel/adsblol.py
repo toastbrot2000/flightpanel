@@ -27,6 +27,9 @@ from .model import State
 
 log = logging.getLogger("adsblol")
 
+# Bit 1 in dbFlags: militärisch laut Datenbank (readsb, README-json.md). Auf die Idee gebracht haben uns esp32flight
+# (github.com/theqkash/esp32flight) und flightwall-mini (github.com/pbarcio/flightwall-mini).
+MILITARY = 1
 MAX_POS_AGE_S = 30      # ältere Positionen verwerfen
 BACKOFF_MIN, BACKOFF_MAX = 60, 600
 ATTEMPT_TIMEOUTS_S = (5, 8)     # erster Versuch, zweiter an einen anderen Server
@@ -69,6 +72,7 @@ def parse(ac: dict) -> State | None:
         category=str(ac.get("category") or "").upper(),
         squawk=str(ac.get("squawk") or ""),
         registration=str(ac.get("r") or "").strip().upper(),
+        military=isinstance(ac.get("dbFlags"), int) and bool(ac["dbFlags"] & MILITARY),
     )
 
 

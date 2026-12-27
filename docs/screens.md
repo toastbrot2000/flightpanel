@@ -64,7 +64,7 @@ Rendered with demo data (`tools/screenshots.py`), in the same LED look as the br
 | | `scoreboard` | daily statistics: aircraft around, how many through the view field; at the bottom, in step with the info pages, airlines and the highest | from 10 aircraft a day |
 | | `pokedex` | collection album: brands seen from `airlines.json` (without small operators marked `"album": false`), plus exotics | from the first airline |
 | | `new` | "NEU!" (new) with logo | airline seen for the first time, not in the first 6 h after the very first start |
-| | `rare` | far away but rare (e.g. an A380 70 km southeast), or a VIP visit | type from `data/rare.json`, or government/military (`airlines.json` label, plus callsigns from `rare.json`) within the scan radius |
+| | `rare` | far away but rare (e.g. an A380 70 km southeast), or a VIP visit | type from `data/rare.json`, or government/military (`airlines.json` label, callsigns from `rare.json`, or marked military in the aircraft database of adsb.lol and adsb.fi) within the scan radius |
 | | `quiet` | lull and daily record | from 10 min without an aircraft in the view field; the timer restarts after a fetch gap |
 | | `iss`, `tiangong` | ISS or Tiangong pass: direction, elevation, whether through the window | visible pass within 30 min, or happening now (urgent) |
 | | `starlink` | a fresh Starlink train (string of lights): number of satellites, direction, whether through the window | a batch launched this year, 10+ satellites still within 60° of each other along the orbit (checked daily), visible pass within 30 min or happening now; never urgent |
