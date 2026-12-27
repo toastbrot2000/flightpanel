@@ -275,22 +275,24 @@ class _Builder:
     def _moves_along(self, route: dict, s: State, hint: str | None) -> bool:
         """Bewegt sich das Flugzeug so, wie die Route es sagt? hexdb kennt oft nur eine Richtung oder eine alte Strecke,
         darum zählt sie im Zweifel nicht: Landet oder startet es hier (hint), muss sie hier enden oder beginnen. Dicht
-        am Ziel muss es sinken, dicht am Anfang steigen, sonst ungefähr aufs Ziel zufliegen. Am Boden sagt nur hint
-        etwas."""
+        am Ziel muss es sinken, dicht am Anfang steigen, und außer im Anflug ungefähr aufs Ziel zufliegen. Am Boden
+        und bis es nach dem Start eingedreht hat, bleibt das Ziel darum offen."""
         home, vrate = self.cfg.local_airport_iata, s.vrate_ms or 0
         if hint == "arr":                               # steigt es, irrt der hint: Start, der kurz flach flog
             return route["dest"] == home and vrate < 1.0
         if hint == "dep" and route["origin"] != home:
             return False
         if s.on_ground:
-            return hint == "dep"
+            return False
         if (home not in (route["origin"], route["dest"]) and (s.alt_m or 0) < TERMINAL_ALT_M
                 and haversine_km(self.cfg.airport_lat, self.cfg.airport_lon, s.lat, s.lon) < APPROACH_AREA_KM):
             return False
         near_origin, near_dest = (haversine_km(s.lat, s.lon, *route[k]) < NEAR_END_KM
                                   for k in ("origin_pos", "dest_pos"))
-        if near_origin or near_dest:
-            return near_origin != near_dest and (vrate >= 1.0 if near_origin else vrate <= -1.0)
+        if near_dest:
+            return not near_origin and vrate <= -1.0
+        if near_origin and vrate < 1.0:
+            return False
         return (s.track_deg is not None
                 and angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *route["dest_pos"])) <= TOWARDS_DEG)
 

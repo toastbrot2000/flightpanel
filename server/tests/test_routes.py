@@ -284,7 +284,12 @@ def test_hexdb_counts_only_with_the_movement():
     cross = [state(lat=47.9, lon=10.0, alt=11000, track=t) for t in (85, 270, 355)]
     assert [fits(gva, ham, s) for s in cross] == [False, False, True]
     ground = state(lat=BER[0], lon=BER[1], alt=48, ground=True)
-    assert not fits(ber, nce, ground) and fits(ber, nce, ground, "dep") and not fits(ber, nce, ground, "arr")
+    assert not any(fits(ber, nce, ground, h) for h in (None, "dep", "arr"))      # am Boden sagt nichts, ob sie stimmt
+    lat, lon = destination(*BER, 250, 10)
+    climb = state(lat=lat, lon=lon, alt=1500, track=250, vrate=10)
+    cph = ("CPH", (55.6179, 12.656))
+    assert not fits(ber, cph, climb, "dep") and not fits(ber, nce, climb, "dep")   # noch nicht eingedreht
+    assert fits(ber, nce, state(lat=lat, lon=lon, alt=1500, track=200, vrate=10), "dep")
 
 
 def test_hexdb_answers_are_checked_and_cached(tmp_path):
