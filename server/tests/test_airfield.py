@@ -134,6 +134,17 @@ def test_a_go_around_is_a_climb_after_short_final(tmp_path):
     assert g["callsign"] == "EWG9SK" and g["airline"] == "Eurowings" and g["at"] == 1_800_000_060
 
 
+def test_a_go_around_is_no_departure(tmp_path):
+    """Im Steigflug hält find_departures es für einen Start; die Richtung bleibt trotzdem Landung."""
+    af, t, now = Airfield(make_db(tmp_path), "BER"), 1_800_000_000, 0
+    for now, eta, alt, vrate in ((0, 60, 300, -3.5), (20, None, 600, 9), (40, None, 900, 9)):
+        m = _approach(eta) if eta else DisplayModel(departures=[{"icao24": "3c0001", "callsign": "EWG9SK"}])
+        m.generated_at = t + now
+        s = state(cs="EWG9SK", alt=alt, vrate=vrate)
+        af.observe(m, t + now, [s])
+    assert af.go_around and af.recent.hint(s) == "arr"
+
+
 def test_other_climbs_are_no_go_around(tmp_path):
     landed = ((0, 60, 300, -3.5, False), (20, 20, 100, -3.5, False),
               (40, None, 48, 0, True), (100, None, 500, 9, False))

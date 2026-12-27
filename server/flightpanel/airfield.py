@@ -86,12 +86,17 @@ class Airfield:
                 field_alt_m: float = 0.0) -> None:
         """Einen Abruf einrechnen, einmal je Abruf; aus welchem Panel das Modell kommt, ist gleich. states: alle
         Flugzeuge des Abrufs, field_alt_m die Höhe des Flughafens."""
-        self.recent.update(model.arrivals, model.departures, model.generated_at)
+        self._go_arounds(model, now, states, field_alt_m)
+        arrivals, departures, again = model.arrivals, model.departures, self.go_around
+        if again and now - again["at"] < Recent.KEEP_S:         # steigt, startet aber nicht: landet weiter hier
+            departures = [d for d in departures if d["icao24"] != again["icao24"]]
+            if again["at"] == now:
+                arrivals = [*arrivals, again]
+        self.recent.update(arrivals, departures, model.generated_at)
         self.landing_course = model.landing_course
         if model.departures or any(a["eta_s"] <= LANDED_S for a in model.arrivals):
             self.last_move = now
         self._course(model, now)
-        self._go_arounds(model, now, states, field_alt_m)
 
     def _go_arounds(self, model: DisplayModel, now: float, states: Iterable[State], field_alt_m: float) -> None:
         landing = {a["icao24"]: a for a in model.arrivals if a["eta_s"] <= FINAL_S}
@@ -106,7 +111,8 @@ class Airfield:
                 a = seen[2]
                 self.go_around = {"icao24": s.icao24, "callsign": a["callsign"], "airline": a["airline"], "at": now}
                 log.info("Durchgestartet: %s", a["callsign"])
-            elif s.icao24 in landing and s.alt_m - field_alt_m < FINAL_M and vrate < -1.0 and (seen is None or s.alt_m <= seen[0]):
+            elif (s.icao24 in landing and s.alt_m - field_alt_m < FINAL_M and vrate < -1.0
+                  and (seen is None or s.alt_m <= seen[0])):
                 self._final[s.icao24] = (s.alt_m, now, landing[s.icao24])
 
     def _course(self, model: DisplayModel, now: float) -> None:
