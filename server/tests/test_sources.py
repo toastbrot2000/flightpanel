@@ -58,6 +58,13 @@ def test_a_hanging_adsblol_server_gets_a_second_try():
     assert len(session.timeouts) == 2 and session.timeouts[0] < 10
 
 
+def test_military_flag():
+    from flightpanel.adsblol import parse
+
+    flags = [None, 0, 1, 3, 8, "1"]
+    assert [parse({**AC, "dbFlags": f}).military for f in flags] == [False, False, True, True, False, False]
+
+
 def test_adsblol_gives_up_after_the_second_try():
     session = Session(TimeoutError(), TimeoutError())
     lol = AdsbLol(session)
