@@ -68,12 +68,13 @@ class OpenSky:
             raise RuntimeError("OpenSky im Backoff")
         try:
             j = await self._get_states(bbox)
-        except (aiohttp.ClientConnectionError, TimeoutError) as e:
-            self.last_error = error_text(e)        # Netz weg: auch in /health
+            states = parse_states(j)
+        except Exception as e:
+            self.last_error = error_text(e)        # Netz weg, Anmeldung abgelehnt, leere Antwort: auch in /health
             raise
         self.last_ok = time.time()
         self.last_error = None
-        return parse_states(j)
+        return states
 
     async def _get_states(self, bbox: tuple[float, float, float, float]) -> dict:
         headers = await self.auth_headers()
@@ -96,13 +97,11 @@ class OpenSky:
                 wait = max(60, min(wait, 24 * 3600))
                 self.backoff_until = time.time() + wait
                 self.credits_remaining = 0
-                self.last_error = f"429 rate limited, Pause {wait // 60} min"
-                raise RuntimeError(f"OpenSky 429, Pause {wait} s")
+                raise RuntimeError(f"429 rate limited, Pause {wait // 60} min")
             if r.status == 401 and not self.anonymous:
                 self._token = None  # beim nächsten Mal neu holen
             if r.status >= 400:
-                self.last_error = f"HTTP {r.status}"
-            r.raise_for_status()
+                raise RuntimeError(f"HTTP {r.status}")
             return await r.json()
 
 

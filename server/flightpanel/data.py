@@ -73,12 +73,13 @@ def load_rare(data_dir: str, names: dict[str, dict] | None = None) -> dict[str, 
     return out
 
 
-def rare_match(rare: dict[str, dict[str, str]], callsign: str, actype: str) -> tuple[str, str]:
-    """(Bezeichnung, "type" | "gov") für einen seltenen Typ oder Betreiber, sonst ("", "")."""
+def rare_match(rare: dict[str, dict[str, str]], callsign: str, actype: str, military: bool = False) -> tuple[str, str]:
+    """(Bezeichnung, "type" | "gov") für einen seltenen Typ oder Betreiber, sonst ("", ""). military: ein
+    Militärflugzeug ohne bekannten Betreiber (airlines.unknown_military), wenigstens "Militär"."""
     if actype and actype in rare["types"]:
         return rare["types"][actype], "type"
     cs = callsign or ""
     for prefix, label in rare["callsigns"].items():
         if cs.startswith(prefix):
             return label, "gov"
-    return "", ""
+    return ("Militär", "gov") if military else ("", "")

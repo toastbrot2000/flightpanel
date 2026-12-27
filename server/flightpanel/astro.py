@@ -30,6 +30,8 @@ WGS_A, WGS_F = 6378.137, 1 / 298.257223563
 DARK = -6.0                   # Sonne darunter: Himmel dunkel genug für die ISS
 PASS_MIN_ELEV = 10.0
 PASS_STEP_S = 20
+VIEW_STEP_S = 2              # im Sichtfeld genauer: Hohe Überflüge kreuzen ein schmales Fenster in Sekunden
+VIEW_MIN_S = 10              # kürzer lohnt der Weg ans Fenster nicht
 PASS_HOURS = 24
 TLE_MAX_AGE_D = 14
 TLE_REFRESH_S = 24 * 3600
@@ -296,7 +298,8 @@ class Catalog:
                     self.trains.append(Train(**t))
                 except TypeError:
                     continue
-            self.bright = [tuple(b) for b in doc.get("bright", []) if len(b) == 3]
+            self.bright = [(ROCKET if b[0] == "Raketenstufe" else b[0], b[1], b[2])      # so hieß er bis Dezember 2026
+                           for b in doc.get("bright", []) if len(b) == 3]
             return
         text = self.db.state_get("tle")                 # Altbestand: nur die ISS
         if text:
@@ -449,12 +452,22 @@ class Tracker:
 
     def compute_passes(self, start: float, hours: float = PASS_HOURS) -> list[Pass]:
         """Sichtbare Überflüge ab start, in PASS_STEP_S-Schritten."""
+        return self._passes(start, hours, PASS_STEP_S, lambda t, st: self._visible(t, st))
+
+    def view_passes(self, p: Pass) -> list[Pass]:
+        """Die Abschnitte eines Überflugs im Sichtfeld, jeder für sich ein Überflug. Anfang und Ende von p liegen im
+        groben Raster, darum ein Schritt davon davor und danach."""
+        parts = self._passes(p.start - PASS_STEP_S, (p.end - p.start + 2 * PASS_STEP_S) / 3600, VIEW_STEP_S,
+                             lambda t, st: self._visible(t, st) and self._in_view(st[0], st[1]))
+        return [w for w in parts if w.end - w.start >= VIEW_MIN_S]
+
+    def _passes(self, start: float, hours: float, step: int, counts) -> list[Pass]:
         out: list[Pass] = []
         cur: Pass | None = None
         t, end = start, start + hours * 3600
         while t <= end:
             st = self.state(t)
-            if self._visible(t, st):
+            if counts(t, st):
                 az, el = st[0], st[1]
                 if cur is None:
                     cur = Pass(start=t, end=t, max_elev=el, max_time=t, az_start=az, az_end=az)
@@ -466,7 +479,7 @@ class Tracker:
             elif cur is not None:
                 out.append(cur)
                 cur = None
-            t += PASS_STEP_S
+            t += step
         if cur is not None:
             out.append(cur)
         return out
@@ -620,8 +633,10 @@ class TrainTracker:
 # Aus Celestraks Liste der hellsten Satelliten nur, was man ohne Fernglas gut sieht, mit einem Namen fürs Panel.
 # Zenit-Oberstufen (SL-16 R/B) sind große, helle Zylinder; BlueBird hat riesige Antennen. ISS und Tiangong haben ihre
 # eigenen Karten, Hubble (HST) kommt über Deutschland nie hoch genug.
+# "Raketenstufe" klang nach einer, die gerade verglüht: Diese kreisen seit Jahrzehnten.
+ROCKET = "Raketenrest"
 BRIGHT_NAMES = (("SPACEMOBILE", "BlueBird"), ("BLUEBIRD", "BlueBird"), ("BLUEWALKER", "BlueWalker"),
-                ("SL-16 R/B", "Raketenstufe"), ("ENVISAT", "Envisat"), ("TERRA", "Terra"), ("AQUA", "Aqua"),
+                ("SL-16 R/B", ROCKET), ("ENVISAT", "Envisat"), ("TERRA", "Terra"), ("AQUA", "Aqua"),
                 ("AJISAI", "Ajisai"), ("OKEAN-O", "Okean-O"), ("ALOS", "ALOS"), ("ERS-1", "ERS-1"),
                 ("ACS3", "Sonnensegel"))
 
@@ -634,7 +649,8 @@ def bright_name(name: str) -> str | None:
 class BrightTracker:
     """Die hellen Satelliten (Catalog.bright) von einem Fenster aus, mit der Schnittstelle eines Trackers: der nächste
     Überflug irgendeines, der mindestens BRIGHT_MIN_ELEV hoch kommt und durchs Sichtfeld geht (es sind genug, die
-    übrigen wären nur Unruhe); label nennt ihn. Gesucht wird nur, solange es dunkel ist, erst grob, dann fein."""
+    übrigen wären nur Unruhe); label nennt ihn. Ein Überflug zählt hier nur, solange er im Sichtfeld ist: Die Karte
+    kommt kurz vorher und geht mit ihm. Gesucht wird nur, solange es dunkel ist, erst grob, dann fein."""
 
     def __init__(self, cfg, catalog: "Catalog"):
         self.cfg = cfg
@@ -669,8 +685,8 @@ class BrightTracker:
                     continue
                 done = t + 20 * 60          # länger ist keiner dieser Satelliten am Himmel
                 for p in tr.compute_passes(t - BRIGHT_STEP_S, hours=21 / 60):
-                    if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None:
-                        out.append((p, label, tr))
+                    if p.max_elev >= BRIGHT_MIN_ELEV:
+                        out += [(w, label, tr) for w in tr.view_passes(p)]
         return sorted(out, key=lambda x: x[0].start)
 
     async def update_passes(self, now: float) -> None:

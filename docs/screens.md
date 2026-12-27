@@ -51,7 +51,7 @@ Rendered with demo data (`tools/screenshots.py`), in the same LED look as the br
 
 | Tier | Card | Shows | When |
 |---|---|---|---|
-| **0 Emergency** | `alert` | squawk and meaning, callsign, type, where, whether in view | squawk 7700/7600/7500 within the scan radius; ahead of everything, flights included |
+| **0 Emergency** | `alert` | squawk and meaning, callsign, type, where, whether in view | squawk 7700/7600/7500 within the scan radius, reported in two fetches in a row (a garbled reply is ignored); ahead of everything, flights included |
 | **1 In view** | flight (layout C/A/B) | airline or private aircraft (grey symbol without logo), route, type; rotating minutes to landing, altitude and speed, distance and track, callsign; sky dots in landing order | in the view field or entering it before the next fetch. If `MAX_FLIGHTS` isn't enough: arrivals and departures here before overflights, airlines first |
 | **2 Airport traffic** | `departures` | "↑ Abflug BER", runway; up to two flights with destination and taxiing / taking off / "2 min ago" | on the ground with a route from here (taxiing from 5 kt, taking off from 40 kt), or airborne below 3000 m, climbing, moving away, departed at most ~5 min ago |
 | | `arrivals` | "↓ Landung BER", runway; the next two with origin and minutes | in the landing sequence, landing within 15 minutes |
@@ -64,11 +64,11 @@ Rendered with demo data (`tools/screenshots.py`), in the same LED look as the br
 | | `scoreboard` | daily statistics: aircraft around, how many through the view field; at the bottom, in step with the info pages, airlines and the highest | from 10 aircraft a day |
 | | `pokedex` | collection album: brands seen from `airlines.json` (without small operators marked `"album": false`), plus exotics | from the first airline |
 | | `new` | "NEU!" (new) with logo | airline seen for the first time, not in the first 6 h after the very first start |
-| | `rare` | far away but rare (e.g. an A380 70 km southeast), or a VIP visit | type from `data/rare.json`, or government/military (`airlines.json` label, plus callsigns from `rare.json`) within the scan radius |
+| | `rare` | far away but rare (e.g. an A380 70 km southeast), or a VIP visit | type from `data/rare.json`, or government/military (`airlines.json` label, callsigns from `rare.json`, or marked military in the aircraft database of adsb.lol and adsb.fi) within the scan radius |
 | | `quiet` | lull and daily record | from 10 min without an aircraft in the view field; the timer restarts after a fetch gap |
 | | `iss`, `tiangong` | ISS or Tiangong pass: direction, elevation, whether through the window | visible pass within 30 min, or happening now (urgent) |
 | | `starlink` | a fresh Starlink train (string of lights): number of satellites, direction, whether through the window | a batch launched this year, 10+ satellites still within 60° of each other along the orbit (checked daily), visible pass within 30 min or happening now; never urgent |
-| | `bright` | the next bright satellite by name (BlueBird, Envisat, spent Zenit rocket stages, …): direction, elevation, when it enters the window | from CelesTrak's list of the brightest satellites; only passes at least 30° high that cross the view field, within 30 min or happening now; never urgent |
+| | `bright` | the next bright satellite by name (BlueBird, Envisat, "Raketenrest" for the old Zenit rocket stages in orbit, …): when it enters the window, direction, elevation, and what to look for: a point of light that moves | from CelesTrak's list of the brightest satellites; only passes at least 30° high that cross the view field, from 5 minutes before the satellite enters it until it leaves; never urgent |
 | | `sunset`, `sunrise` | time; "Gegenlicht" (backlight) when the sun is in the view field | 2 h before sunset, 90 min before sunrise |
 | | `santa` | Santa's sleigh on approach, with distance | December 24 from 15:00 until the next morning |
 | | `fireworks` | fireworks and a New Year greeting with the current year | January 1; at midnight five minutes ahead of everything except an emergency, even in quiet hours |

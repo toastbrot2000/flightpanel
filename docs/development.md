@@ -68,7 +68,7 @@ server/flightpanel/
   data.py        bundled data; storage.py atomic file writes
   issues.py      anomaly collection (/issues); cache.py responses with expiry; selfcheck.py trust-list check
 
-  sources        adsblol.py, opensky.py (aircraft), adsbim.py, adsbdb.py (routes),
+  sources        adsblol.py, opensky.py (aircraft), routes.py, adsbdb.py (routes),
                  origins.py (origin from the flight track), metar.py (weather), sun.py (position of the sun), astro.py (sun times, ISS),
                  logos.py, logo_image.py, fetch_logos.py (logos)
   model.py       State (one aircraft from a source), Flight (for the panel), DisplayModel
@@ -78,9 +78,11 @@ server/flightpanel/
   view.py        view field: direction, elevation, when an aircraft enters it
   airport.py     landing direction, landing sequence and time, departures
   airfield.py    what happens at the airport, shared by all panels
+  emergency.py   emergency squawks count from the second fetch on
   stats.py       daily statistics, collection album, rare aircraft, lulls
   panel.py       one panel (settings, model, renderer, statistics) and the shared fetch radius
   planes.py      aircraft types in words
+  pause.py       a break for sources that do not answer
   mock.py        fictional flights for MOCK=1
 
   render.py      flight layouts, sky dots, frame bytes and PNG

@@ -1,27 +1,28 @@
-"""Routen: Teilstrecke bei mehreren Stationen (adsb.im), Richtung über Abrufe hinweg,
+"""Routen: Streckenlisten, Teilstrecke bei mehreren Stationen, Richtung über Abrufe hinweg,
 Plausibilität."""
 
 import asyncio
 
-from conftest import BER, NAMES, FakeAdsb, make_cfg, state
-from flightpanel.adsbim import AdsbIm, leg_route, parse
+from conftest import BER, DATA, NAMES, FakeAdsb, make_cfg, state
 from flightpanel.airlines import route_plausible
 from flightpanel.airport import Recent, returning
 from flightpanel.build import build_model
 from flightpanel.cache import Cache
+from flightpanel.data import load_airports
 from flightpanel.db import Db
 from flightpanel.geo import destination
+from flightpanel.routes import RouteFiles, Stop, leg_route, normalize, stops_of
 
 NCE = (43.6584, 7.2159)
 PMI = (39.5517, 2.7388)
 HAM = (53.6304, 9.9882)
 
 
-def answer(*stops, plausible=True):
-    return {"plausible": plausible, "_airports": [{"iata": i, "lat": la, "lon": lo} for i, (la, lo) in stops]}
+def stops(*named):
+    return [Stop(iata, *pos) for iata, pos in named]
 
 
-ROUND_TRIP = parse(answer(("BER", BER), ("NCE", NCE), ("BER", BER)))      # EWG9SK
+ROUND_TRIP = stops(("BER", BER), ("NCE", NCE), ("BER", BER))      # EWG9SK
 
 
 def leg(s, hint=None):
@@ -29,28 +30,128 @@ def leg(s, hint=None):
     return (r["origin"], r["dest"]) if r else None
 
 
-def test_adsbim_skips_empty_entries(tmp_path):
-    """adsb.im liefert manchmal null in der Liste: überspringen, statt den ganzen Abruf
-    abzubrechen (AttributeError adsbim.py:151, zweimal in /issues)."""
-    class Response:
-        status = 200
+HEAD = "\ufeffCallsign,Code,Number,AirlineCode,AirportCodes\r\n"
+LISTS = {"EWG-all": HEAD + "EWG9SK,EWG,9SK,EWG,EDDB-LFMN-EDDB\r\nEWG9S,EWG,9S,EWG,EDDH-LEPA\r\n"
+                           "EWG7,EWG,7,EWG,EDDT-LEPA\r\n",
+         "EZY-1": HEAD + "EZY12AB,EZY,12AB,EZY,EGKK-EDDB\r\n"}
 
-        async def json(self, content_type=None):
-            return [None, {"callsign": "EWG9SK", **answer(("BER", BER), ("NCE", NCE))}]
 
-        async def __aenter__(self):
-            return self
+class Response:
+    def __init__(self, status, text=""):
+        self.status, self.body, self.headers = status, text.encode(), {"ETag": '"1"'}
+        self.content_length = len(self.body)
 
-        async def __aexit__(self, *exc):
-            return False
+    async def read(self):
+        return self.body
 
-    class Session:
-        def post(self, url, json=None, timeout=None):
-            return Response()
+    async def __aenter__(self):
+        return self
 
-    im = AdsbIm(Session(), Cache(Db(str(tmp_path / "c.db"))))
-    out = asyncio.run(im.routes([state(cs="EWG9SK"), state(icao="x", cs="DLH1")]))
-    assert [stop.iata for stop in out["EWG9SK"]] == ["BER", "NCE"]
+    async def __aexit__(self, *exc):
+        return False
+
+
+class Lists:
+    """Der Server mit den Listen: 404 für fehlende, 304 bei passendem ETag, 500 wenn down."""
+    def __init__(self):
+        self.asked, self.down = [], False
+
+    def get(self, url, headers, timeout):
+        name = url.rsplit("/", 1)[1].removesuffix(".csv")
+        assert f"/{name[0]}/" in url
+        self.asked.append(name)
+        if self.down:
+            return Response(500)
+        if name not in LISTS:
+            return Response(404)
+        return Response(304) if headers.get("If-None-Match") else Response(200, LISTS[name])
+
+
+def ask(files, *callsigns):
+    found = asyncio.run(files.routes([state(icao=cs, cs=cs) for cs in callsigns]))
+    return {cs: [s.iata for s in st] for cs, st in found.items()}
+
+
+def make_files(tmp_path):
+    return RouteFiles(Lists(), Cache(Db(str(tmp_path / "c.db"))), load_airports(DATA))
+
+
+def test_route_lists_whole_split_and_missing(tmp_path):
+    files = make_files(tmp_path)
+    assert ask(files, "EWG9SK", "EWG9S", "EZY012AB", "XYZ1", "EWG8", "DEABC", "") == {
+        "EWG9SK": ["BER", "NCE", "BER"], "EWG9S": ["HAM", "PMI"],
+        "EZY012AB": ["LGW", "BER"],     # große Airline: Datei je erster Ziffer, führende Null fällt weg
+        "XYZ1": [], "EWG8": []}         # Betreiber oder Flug unbekannt; Kennzeichen werden nie gefragt
+    assert sorted(files.session.asked) == ["EWG-all", "EZY-1", "EZY-all", "XYZ-1", "XYZ-all"]
+    ask(files, "EWG9SK", "EZY012AB", "EWG5")                        # alles schon da
+    assert len(files.session.asked) == 5 and files.last_error is None
+
+
+def test_route_with_closed_airport_is_dropped(tmp_path):
+    assert ask(make_files(tmp_path), "EWG7") == {"EWG7": []}        # Tegel
+    assert stops_of("EDDB", {}) == [] and stops_of("", {}) == []
+
+
+def test_route_lists_survive_an_outage(tmp_path):
+    files = make_files(tmp_path)
+    files.session.down = True
+    assert ask(files, "EWG9SK") == {} and files.last_error == "HTTP 500"
+    ask(files, "EWG9SK")
+    assert files.session.asked == ["EWG-all"]                       # nicht bei jedem Abruf wieder
+    ask(files, "EZY12AB")
+    assert files.session.asked == ["EWG-all"]                       # und nach einem 500 kurz gar keine Datei
+    files.session.down = False
+    files._files["EWG-all"].until = files._pause_until = 0
+    assert ask(files, "EWG9SK") == {"EWG9SK": ["BER", "NCE", "BER"]} and files.last_error is None
+    files._files["EWG-all"].until = 0
+    assert ask(files, "EWG9S") == {"EWG9S": ["HAM", "PMI"]}         # 304: die Liste von gestern gilt weiter
+    files._files["EWG-all"].until = 0
+    files.session.down = True
+    assert ask(files, "EWG8") == {"EWG8": []} and files.last_error == "HTTP 500"
+
+
+def test_route_lists_that_vanish(tmp_path, monkeypatch):
+    """404 für eine Datei, die es gab: der alte Stand gilt weiter, der Fehler steht in /health. Erst nach Tagen gilt
+    sie als weg. Fehlen alle, ist die Adresse veraltet; dann merkt sich der Zwischenspeicher nichts."""
+    files = make_files(tmp_path)
+    ask(files, "EWG9SK")
+    monkeypatch.delitem(LISTS, "EWG-all")
+    f = files._files["EWG-all"]
+    f.until = 0
+    assert ask(files, "EWG9S") == {"EWG9S": ["HAM", "PMI"]} and "fehlt" in files.last_error
+    f.until, f.gone = 0, f.gone - 4 * 24 * 3600
+    assert ask(files, "EWG8") == {"EWG8": []} and files.last_error is None
+    (tmp_path / "x").mkdir()
+    files = make_files(tmp_path / "x")
+    assert ask(files, *(f"X{c}Y1" for c in "ABCDEFGH")) == {} and "Adresse veraltet" in files.last_error
+    assert len(files.session.asked) == 16
+
+
+def test_normalize_like_the_lists():
+    assert normalize("EZY0001") == ("EZY", "1") and normalize("EZY00AB") == ("EZY", "0AB")
+    assert normalize("EZY0000") == ("EZY", "0") and normalize("EWG9SK") == ("EWG", "9SK")
+    assert normalize("DEABC") is None and normalize("") is None
+
+
+def test_a_sightseeing_flight_does_not_come_from_its_destination():
+    """Start und Landung in BER mit demselben Callsign: "?→BER" statt "BER→BER"."""
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "BER", "origin_pos": list(BER)}
+
+    lat, lon = destination(BER[0], BER[1], 69, 15)
+    landing = state(cs="EZY1", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
+    f = asyncio.run(build_model(make_cfg(), [landing], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert f.seq == 1 and (f.origin, f.dest) == ("", "")
+    level = state(cs="EZY1", lat=lat, lon=lon, alt=900, track=249, vrate=0)
+    f = asyncio.run(build_model(make_cfg(), [level], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert (f.origin, f.dest) == ("", "")                       # auch flach vor dem Gleitpfad
+    level = state(cs="EZY1", lat=lat, lon=lon, alt=1500, track=69, vrate=0)
+    f = asyncio.run(build_model(make_cfg(), [level], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert (f.origin, f.dest) == ("BER", "")                    # gerade gestartet, fliegt flach
+    away = state(cs="EZY1", lat=lat, lon=lon, alt=1800, track=69, vrate=8)
+    f = asyncio.run(build_model(make_cfg(), [away], FakeAdsb(), NAMES, origins=Origins())).flights[0]
+    assert f.origin == "BER"
 
 
 def test_round_trip_takes_the_leg_the_plane_is_on():
@@ -71,14 +172,13 @@ def test_round_trip_takes_the_leg_the_plane_is_on():
 
 
 def test_stopover_simple_and_unknown_routes():
-    via_ber = parse(answer(("PMI", PMI), ("BER", BER), ("HAM", HAM)))
+    via_ber = stops(("PMI", PMI), ("BER", BER), ("HAM", HAM))
     lat, lon = destination(BER[0], BER[1], 200, 30)                 # landet in BER, fliegt danach weiter
     r = leg_route(via_ber, state(lat=lat, lon=lon, alt=1000, track=20, vrate=-3), "BER")
     assert (r["origin"], r["dest"]) == ("PMI", "BER") and r["dest_pos"] == list(BER)
-    simple = parse(answer(("PMI", PMI), ("BER", BER)))
+    simple = stops(("PMI", PMI), ("BER", BER))
     assert leg_route(simple, state(lat=lat, lon=lon, alt=0, ground=True), "BER")["origin"] == "PMI"
-    assert parse(answer(("PMI", PMI), ("BER", BER), plausible=False)) == []
-    assert parse(answer(("BER", BER))) == [] and leg_route([], state()) == {}
+    assert leg_route([], state()) == {}
 
 
 def test_route_from_x_to_x_is_not_plausible():

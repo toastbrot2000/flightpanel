@@ -18,7 +18,7 @@ import logging
 import re
 import time
 
-from .airlines import AIRLINER_CATEGORIES, callsign_airline
+from .airlines import AIRLINER_CATEGORIES, callsign_airline, unknown_military
 from .config import Config
 from .data import rare_match
 from .db import Db
@@ -285,7 +285,8 @@ class Stats:
                 self.day["max_alt_m"] = int(alt)
                 self.day["max_alt_callsign"] = s.callsign or s.icao24.upper()
             code = callsign_airline(s.callsign)
-            b = self.brand(code) if code and code not in self.rare_cfg["callsigns"] else None
+            gov = code in self.rare_cfg["callsigns"] or unknown_military(s.callsign, s.military, self.names)
+            b = self.brand(code) if code and not gov else None
             if b and (b[2] or s.category in AIRLINER_CATEGORIES):
                 key, name, known = b
                 self.day["airlines"].add(key)
@@ -309,6 +310,12 @@ class Stats:
         self.dirty = True
         return new
 
+    def unnamed(self, states: list[State]) -> list[str]:
+        """Unbekannte Betreiber am Himmel, die im Album noch nur ihren Code als Namen haben: Die Quelle antwortete
+        nicht, als sie neu waren."""
+        codes = {callsign_airline(s.callsign) for s in states}
+        return sorted(c for c in codes if c in self.dex and not self.dex[c]["known"] and self.dex[c]["name"] == c)
+
     def set_name(self, key: str, name: str) -> None:
         """Namen für einen unbekannten Betreiber nachtragen (aus adsbdb)."""
         if key in self.dex and name and not self.dex[key]["known"]:
@@ -325,7 +332,8 @@ class Stats:
         self.day = _new_day(date)
 
     def _rare(self, s: State, now: float) -> None:
-        label, kind = rare_match(self.rare_cfg, s.callsign, s.actype)
+        label, kind = rare_match(self.rare_cfg, s.callsign, s.actype,
+                                 unknown_military(s.callsign, s.military, self.names))
         if not label:
             return
         alt = s.alt_m

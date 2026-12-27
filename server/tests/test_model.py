@@ -3,10 +3,12 @@
 import asyncio
 import math
 import random
+from dataclasses import replace
 
 from conftest import BER, NAMES, FakeAdsb, make_cfg, state
 from flightpanel.airport import landing_course_votes, path_in_view, predict_entry, runway_name
 from flightpanel.build import build_model, find_alert
+from flightpanel.emergency import Squawks
 from flightpanel.geo import destination
 from flightpanel.model import ARR
 from flightpanel.view import entry_eta, in_view, sighting, visibility
@@ -97,6 +99,27 @@ def test_find_alert():
     assert find_alert(cfg, states[2:], NAMES) is None
 
 
+def test_emergency_needs_two_fetches():
+    sq = Squawks()
+
+    def alert(code, now, period=20):
+        a = find_alert(make_cfg(), sq.confirmed([state(icao="a", squawk=code)], now, period), NAMES)
+        return a["squawk"] if a else None
+
+    assert alert("7700", 0) is None and alert("7700", 0) is None        # zweite Region, derselbe Abruf
+    assert alert("7700", 20) == "7700" == alert("7700", 40)
+    assert alert("", 60) is None and alert("7700", 80) == "7700"        # einmal ohne Angabe
+    assert alert("3700", 100) == "7700" == alert("3700", 100)           # einmal verstümmelt: der Notfall bleibt
+    assert alert("7700", 120) == "7700" and alert("7600", 140) == "7600"    # Wechsel gilt sofort
+    assert alert("1000", 160) == "7600" and alert("1000", 180) is None  # zweimal normal: vorbei
+    assert alert("7700", 200) is None and alert("1000", 220) is None    # einmal verstümmelt
+    assert alert("7700", 240) is None and alert("7600", 260) is None    # unbestätigt gewechselt: von vorn
+    assert alert("7600", 280) == "7600" and alert("7600", 5000) is None     # lange her
+    assert alert("7700", 10000, 1000) is None and alert("7700", 11000, 1000) == "7700"     # seltene Abrufe
+    plain = [state(icao="b", squawk="1000")]
+    assert sq.confirmed(plain, 20000) == plain
+
+
 def test_flights_landing_or_starting_here_go_first():
     """Mehr im Sichtfeld als MAX_FLIGHTS: Wer hier landet oder startet, geht vor
     Überflügen, auch wenn die näher sind. Mit Platz bleiben die Überflüge dabei."""
@@ -158,6 +181,19 @@ def test_build_model_idle_fields():
     assert {"in", "em"} <= set(around) and "gr" not in around
     assert [p["dist_km"] for p in m.around] == sorted(p["dist_km"] for p in m.around)
     assert around["em"]["other"] is False
+
+
+def test_military_aircraft_without_a_known_operator():
+    """RCH123, groß, Betreiber unbekannt: ohne die Markierung aus der Datenbank hielte man es für eine Airline."""
+    states = [replace(state(icao="mil", cs="RCH123", actype="C17", category="A5"), military=True),
+              state(icao="civ", cs="XYZ123", category="A5", lat=52.58),
+              replace(state(icao="ezy", cs="EZY1", lat=52.6), military=True)]
+    m = asyncio.run(build_model(make_cfg(max_flights=4), states, FakeAdsb(), NAMES,
+                                rare={"types": {}, "callsigns": {}}))
+    by = {f.icao24: f for f in m.flights}
+    assert (by["mil"].kind, by["mil"].airline, by["mil"].label, by["mil"].rare) == ("other", "RCH123", "Militär", True)
+    assert by["civ"].kind == "airline" and not by["civ"].rare
+    assert by["ezy"].kind == "airline" and not by["ezy"].rare       # bekannte Airline bleibt eine
 
 
 def test_rare_flights_are_marked():

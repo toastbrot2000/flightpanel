@@ -4,7 +4,7 @@
   name_mismatch      unser Name passt nicht zu adsbdb (alte Daten dort oder Fehler bei uns)
   route_implausible  Route passt nicht zur Position, verworfen
   route_unknown      gezeigter Airline-Flug ohne Route
-  source_error       Fehler einer Quelle (adsb.lol, OpenSky, adsbdb, adsb.im, METAR, ISS, TLS-Selbsttest)
+  source_error       Fehler einer Quelle (adsb.lol, OpenSky, adsbdb, Streckenlisten, METAR, ISS, TLS-Selbsttest)
   rate_limit         HTTP 429 einer Quelle
   fallback           adsb.lol und adsb.fi aus, OpenSky eingesprungen
   stale              Bild gedimmt oder leer, weil keine frischen Daten kamen
