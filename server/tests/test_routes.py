@@ -239,6 +239,32 @@ def test_hexdb_does_not_turn_an_arrival_into_a_departure():
     assert m.flights[0].status == "DEP" and not m.arrivals and m.departures
 
 
+MUC = (48.3538, 11.7861)
+WAW, DUS = (52.1657, 20.9671), (51.2895, 6.7668)
+
+
+def test_hexdb_counts_only_with_the_movement():
+    """Kennt hexdb nur die andere Richtung oder eine alte Strecke, bleibt die Route offen."""
+    from flightpanel.build import _Builder
+    b = _Builder(make_cfg(), FakeAdsb(), NAMES, None, None)
+
+    def fits(o, d, s, hint=None):
+        return b._moves_along({"origin": o[0], "dest": d[0], "origin_pos": o[1], "dest_pos": d[1]}, s, hint)
+
+    ber, nce, muc = ("BER", BER), ("NCE", NCE), ("MUC", MUC)
+    out = [state(lat=p[0], lon=p[1], alt=alt, track=200, vrate=10)
+           for p, alt in ((destination(*BER, 200, 30), 3200), (destination(*BER, 200, 65), 5500))]
+    assert all(fits(ber, nce, s) and not fits(nce, ber, s) for s in out)
+    assert all(fits(ber, nce, s, "dep") and not fits(nce, ber, s, "dep") for s in out)
+    to_muc = state(lat=47.9, lon=10.0, alt=6500, track=70, vrate=-6)
+    assert fits(nce, muc, to_muc) and not fits(muc, nce, to_muc)
+    final = state(lat=destination(*BER, 69, 10)[0], lon=destination(*BER, 69, 10)[1], alt=600, track=249, vrate=-4)
+    for hint in (None, "arr"):
+        assert fits(nce, ber, final, hint) and not fits(("WAW", WAW), ("DUS", DUS), final, hint)
+    ground = state(lat=BER[0], lon=BER[1], alt=48, ground=True)
+    assert not fits(ber, nce, ground) and fits(ber, nce, ground, "dep") and not fits(ber, nce, ground, "arr")
+
+
 def test_hexdb_answers_are_checked_and_cached(tmp_path):
     class Answer:
         def __init__(self, status, body):
