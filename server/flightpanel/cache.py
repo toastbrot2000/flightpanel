@@ -3,7 +3,7 @@ Wert mit Ablaufzeit. Lebt im Speicher; Geändertes schreibt main.App.save() in d
 Datenbank (Tabelle cache). Abgelaufenes fällt beim Laden und bei jedem Speichern weg,
 sonst wüchse er im Dauerbetrieb mit jedem Flugzeug, das je vorbeikam.
 
-Schlüssel: "route:<callsign>", "ac:<icao24>" (adsbdb), "imstops:<callsign>" (adsb.im),
+Schlüssel: "route:<callsign>", "ac:<icao24>" (adsbdb), "stops:<callsign>" (routes.py),
 "trk:<icao24>:<callsign>" (Flugspur)."""
 
 import json

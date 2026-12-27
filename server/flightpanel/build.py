@@ -1,6 +1,6 @@
 """Bei jedem Abruf aus den Rohdaten das Display-Modell bauen.
 
-1. Routen: adsb.im zuerst (eine Abfrage für alle, aktueller), dann adsbdb (auch
+1. Routen: die offenen Streckenlisten zuerst (routes.py, aktueller), dann adsbdb (auch
    Airline-Namen und -Codes). Routen, die nicht zur Position passen, fliegen raus;
    ohne Route kommt der Abflughafen aus der Flugspur (origins.py).
 2. Kandidaten: in der Luft, im Radius, unter MAX_ALT_M, mit Sichtbarkeit (view.py).
@@ -13,7 +13,6 @@
 
 import logging
 
-from .adsbim import leg_route
 from .aircraft import aircraft_class, describe, registration
 from .airlines import AIRLINER_CATEGORIES, callsign_airline, is_airline, note_operator, route_plausible, short_airline
 from .airport import (
@@ -33,6 +32,7 @@ from .data import rare_match
 from .geo import FPM_PER_MS, FT_PER_M, KT_PER_MS, haversine_km
 from .issues import Issues
 from .model import ARR, DEP, OVF, DisplayModel, Flight, State
+from .routes import leg_route
 from .view import Sighting, in_view, sighting, visibility
 
 log = logging.getLogger("build")
@@ -47,12 +47,12 @@ Candidate = tuple[State, Sighting, int]          # Flugzeug, Sichtung, Sichtbark
 
 async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, dict],
                       horizon_s: float = 0, prev_course: float | None = None, issues: Issues | None = None,
-                      adsbim=None, origins=None, source: str = "live", recent: Recent | None = None,
+                      route_files=None, origins=None, source: str = "live", recent: Recent | None = None,
                       rare: dict | None = None, noted: set[str] | None = None) -> DisplayModel:
     """adsb: adsbdb.AdsbDb (Routen, Flugzeugtypen). names: data/airlines.json.
     horizon_s: Zeit bis zum nächsten Abruf, für die Sichtfeld-Vorschau.
     prev_course: Landerichtung vom letzten Abruf, falls gerade niemand landet.
-    issues: sammelt Auffälligkeiten. adsbim, origins: weitere Routenquellen, optional.
+    issues: sammelt Auffälligkeiten. route_files, origins: weitere Routenquellen, optional.
     recent: wer zuletzt hier landete oder startete, über Abrufe hinweg (airport.Recent). Nachgeführt wird es
     danach, einmal je Abruf (airfield.Airfield.observe): Bauen mehrere Panels im selben Abruf, sehen alle denselben
     Stand.
@@ -60,9 +60,10 @@ async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, d
     noted: was in diesem Abruf schon nach /issues gemeldet ist. Panels, die im selben Abruf ihr Modell bauen, teilen es
     (main.App._poll): So zählt jede Auffälligkeit einmal je Abruf, nicht je Panel."""
     b = _Builder(cfg, adsb, names, issues, origins, recent, rare, noted)
-    if adsbim is not None:
+    if route_files is not None:
         # nur, wer eine Route brauchen kann, nicht der ganze Statistik-Abruf (SCAN_RADIUS_KM)
-        b.im = await adsbim.routes([s for s in states if callsign_airline(s.callsign) and needs_route(cfg, s)])
+        b.stops = await route_files.routes([
+            s for s in states if callsign_airline(s.callsign) and needs_route(cfg, s)])
     cands = candidates(cfg, states, horizon_s)
     if cfg.has_airport:
         # Die Landefolge vor der Auswahl: Wer hier landet, geht Überflügen vor (rank)
@@ -209,7 +210,7 @@ def _arrivals(states: list[State], seq: dict[str, int], etas: dict[str, float], 
 
 
 class _Builder:
-    """Was alle Schritte eines Abrufs brauchen: Quellen, Routen von adsb.im, Landefolge."""
+    """Was alle Schritte eines Abrufs brauchen: Quellen, Stationen der Flüge, Landefolge."""
 
     def __init__(self, cfg: Config, adsb, names: dict[str, dict], issues: Issues | None, origins,
                  recent: Recent | None = None, rare: dict | None = None, noted: set[str] | None = None):
@@ -220,13 +221,13 @@ class _Builder:
         self.origins = origins
         self.recent = recent
         self.rare = rare or {"types": {}, "callsigns": {}}
-        self.im: dict[str, list] = {}        # Stationen von adsb.im, pro Callsign
+        self.stops: dict[str, list] = {}     # Stationen aus den Streckenlisten, pro Callsign
         self.seq: dict[str, int] = {}        # icao24 -> Platz in der Landefolge
         self.etas: dict[str, float] = {}     # icao24 -> Sekunden bis zum Aufsetzen
         self._noted: set[str] = set() if noted is None else noted   # in diesem Abruf schon nach /issues gemeldet
 
     async def route_for(self, s: State) -> dict:
-        """Route von adsbdb, Teilstrecke von adsb.im, wenn sie zur Position passt. Eine
+        """Route von adsbdb, Teilstrecke aus den Streckenlisten, wenn sie zur Position passt. Eine
         Strecke ab hier für ein Flugzeug, das hier landet, ist der Hinflug: weg damit
         (Herkunft dann aus der Flugspur). Kennt adsbdb das Callsign nicht, kommt der
         Betreibername zum Code dazu (AWH91J -> Aerowest), nur als Name: Airline oder
@@ -238,7 +239,7 @@ class _Builder:
             if operator:
                 route = {**route, "airline": operator}
         hint = self.recent.hint(s) if self.recent is not None else None
-        leg = leg_route(self.im.get(s.callsign) or [], s, self.cfg.local_airport_iata, hint)
+        leg = leg_route(self.stops.get(s.callsign) or [], s, self.cfg.local_airport_iata, hint)
         if leg and route_plausible(leg, s.lat, s.lon):
             route = {**route, **leg}
         if returning(self.cfg, s, route, hint):
