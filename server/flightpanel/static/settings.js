@@ -220,6 +220,7 @@
     const showing = model.showing;
     if (!showing) return ["Läuft gerade", "", null];          // nach einer Änderung, bis zum nächsten Bild
     if (showing.setup) return ["Noch nicht eingerichtet", "Das Panel wartet auf Standort und Blickrichtung.", null];
+    if (model.away) return ["Das Panel ist aus oder offline", "Flüge kommen wieder, sobald es sich meldet.", null];
     if (model.quiet) return ["Das Panel ist dunkel", "Nachts aus bis " + value("QUIET_HOURS").split("-")[1] + " Uhr.", null];
     const stale = model.stale ? "Gerade keine frischen Flugdaten." : "";
     if (showing.card) {

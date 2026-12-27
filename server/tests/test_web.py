@@ -20,7 +20,7 @@ from flightpanel.db import Db, db_path
 from flightpanel.main import REST_S, App
 from flightpanel.mock import mock_model
 from flightpanel.model import DisplayModel, Flight
-from flightpanel.panel import ESP32_GAP_S
+from flightpanel.panel import AWAY_S, ESP32_GAP_S
 from flightpanel.web import ROUTES, Handlers, lan_host, make_web_app, parse_diag
 
 
@@ -472,6 +472,31 @@ def test_the_preview_has_no_inline_script_or_style(tmp_path):
             css = await client.get("/static/preview.css")
             assert js.headers["Content-Type"] == "text/javascript; charset=utf-8" and "setInterval" in await js.text()
             assert css.headers["Content-Type"] == "text/css; charset=utf-8" and "body" in await css.text()
+
+    asyncio.run(run())
+
+
+def test_the_page_can_tell_that_the_panel_is_gone(tmp_path):
+    """display.json (und am LAN-Port /health) sagt, ob das Panel weg ist: Dann sind fehlende Flüge kein Fehler."""
+    async def run():
+        cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0))
+        app = App(cfg, env={})
+        client = TestClient(TestServer(make_web_app(app)))
+        await client.start_server()
+        try:
+            async def away():
+                docs = [json.loads(await (await client.get(path)).text()) for path in ("/display.json", "/health")]
+                return [d["away"] for d in docs]
+
+            app.lan.last_frame_fetch = time.time() - AWAY_S - 1
+            assert await away() == [True, True]                    # die Vorschau selbst weckt es nicht
+            await client.get("/frame.png")
+            assert await away() == [True, True] and not app.wake.is_set()
+            await client.get("/panel/frame")
+            assert await away() == [False, False] and app.wake.is_set()
+        finally:
+            await client.close()
+            await app.session.close()
 
     asyncio.run(run())
 

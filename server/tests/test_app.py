@@ -19,6 +19,7 @@ from flightpanel import panels
 from flightpanel.db import Db, db_path
 from flightpanel.geo import destination, haversine_km
 from flightpanel.main import REST_S, App, _main, check_data_dir
+from flightpanel.panel import AWAY_S
 from flightpanel.stats import Stats
 from flightpanel.web import make_web_app
 
@@ -1033,6 +1034,103 @@ def test_a_missing_operator_name_is_asked_for_again(tmp_path):
             await app._observe(app.lan, [s], t + 20)
             assert app.lan.stats.dex["XQZ"]["name"] == "Aerowest" and app.lan.stats.unnamed([s]) == []
         finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def away_cfg(tmp_path):
+    return make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
+                    route_files=False, track_origin=False)
+
+
+def test_a_panel_that_is_gone_is_not_fetched_for(tmp_path):
+    """Der ESP32 von home holt keine Bilder mehr: Nach AWAY_S wird nur noch für anna abgerufen, die alten Flüge sind
+    weg und /ok klagt nicht über alte Flugdaten. Eine kurze Lücke ändert nichts. Sind beide weg, ruht der Server."""
+    panel_rows(tmp_path, anna=ANNA)
+    calls = []
+
+    async def fetch(lat, lon, radius_km):
+        calls.append((lat, lon, radius_km))
+        return [state(icao="a1", cs="EZY1", lat=52.55, lon=13.42, alt=1500)]
+
+    async def run():
+        app = App(away_cfg(tmp_path), env={})
+        try:
+            app.adsb, app.adsblol.fetch = FakeAdsb(), fetch
+            home, anna, t = app.lan, app.panels["anna"], time.time()
+            for p in (home, anna):
+                p.fetched(t, {})
+            await app.poll_once(t + AWAY_S)                             # noch eine kurze Lücke
+            both, = calls
+            assert home.model.flights and not home.away(t + AWAY_S)
+            home.model = replace(home.model, stale=True)               # auch gedimmte Flüge gehen weg
+            t += AWAY_S + 1
+            anna.fetched(t, {})
+            await app.poll_once(t)
+            assert calls == [both, (anna.cfg.home_lat, anna.cfg.home_lon, anna.cfg.fetch_radius_km)]
+            assert home.away(t) and home.model.flights == [] and home.model.empty and home.model.stale
+            assert home.summary(t)["away"] and not anna.summary(t)["away"]
+            t += 2 * AWAY_S
+            assert await app.poll_once(t) == REST_S and len(calls) == 2    # beide weg
+            for problems in (app.problems(t), app.problems(t, home)):
+                assert any("ESP32" in p for p in problems) and not any("Flugdaten" in p for p in problems)
+            home.fetched(t, {})
+            await app.poll_once(t)
+            assert len(calls) == 3 and home.model.flights and not home.model.stale
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_a_restart_gives_every_panel_time_to_report(tmp_path):
+    """Nach einem Neustart zählt die Zeit ab dem Start, auch wenn der ESP32 lange davor zuletzt da war; meldet er sich
+    nicht, pausiert das Panel wieder. Eines, dessen ESP32 noch nie da war, pausiert nie."""
+    panel_rows(tmp_path, anna=ANNA)
+    db = Db(db_path(str(tmp_path)))
+    db.panel_seen("home", time.time() - 7 * 24 * 3600, {})
+    db.close()
+
+    async def run():
+        app = App(away_cfg(tmp_path), env={})
+        try:
+            home, anna = app.lan, app.panels["anna"]
+            assert home.active(app.started + AWAY_S)
+            later = app.started + AWAY_S + 1
+            assert home.away(later) and not home.active(later)
+            assert anna.active(later) and not anna.away(later)
+            app.panels["home"].configure(home.cfg)                     # neue Einstellungen wecken es nicht
+            assert home.away(later)
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_a_panel_that_comes_back_gets_flights_at_once(tmp_path):
+    """Der Server ruht (REST_S), weil das einzige Panel weg ist: Sein erstes Bild beendet das Warten; die weiteren
+    Bilder lösen keinen Abruf aus."""
+    calls = []
+
+    async def fetch(lat, lon, radius_km):
+        calls.append(time.time())
+        return []
+
+    async def run():
+        app = App(away_cfg(tmp_path), env={})
+        app.adsb, app.adsblol.fetch = FakeAdsb(), fetch
+        app.lan.last_frame_fetch = time.time() - AWAY_S - 60
+        loop = asyncio.create_task(app.poll_loop())
+        try:
+            await asyncio.sleep(0.05)
+            assert not calls
+            for _ in range(5):
+                app.lan.fetched(time.time(), {})
+                await asyncio.sleep(0.05)
+            assert len(calls) == 1 and not app.lan.model.stale
+        finally:
+            loop.cancel()
             await app.session.close()
 
     asyncio.run(run())

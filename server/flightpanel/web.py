@@ -615,7 +615,8 @@ class Handlers:
 
     async def display(self, req: web.Request) -> web.Response:
         p = self.panel(req)
-        return web.Response(text=p.model.to_json(quiet=p.renderer.brightness(time.time()) == 0,
+        now = time.time()
+        return web.Response(text=p.model.to_json(quiet=p.renderer.brightness(now) == 0, away=p.away(now),
                                                  showing={"setup": True} if p.setup_url else p.renderer.showing),
                             content_type="application/json", headers=NO_STORE)
 

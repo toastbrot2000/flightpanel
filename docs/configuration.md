@@ -200,7 +200,7 @@ Logos are trademarks of their owners; they stay on your server.
 | `/panel/firmware.txt`, `/panel/firmware.bin` | signed firmware updates ([hardware.md](hardware.md#7-signed-firmware-updates)) |
 | `/frame.png` | preview image; `layout=A\|B\|C`, `card=<id>` (with demo data if the card has nothing to say), `scale`, `gap=0` |
 | `/display.json` | display model, plus `showing` (what the panel shows), `around` (all aircraft in the fetch radius) and `nearby`: all aircraft in range with direction, elevation, visibility, landing sequence |
-| `/health` | sources, effective settings, cache, logos, last ESP32 fetch (`esp32.alive=false`: panel stuck), one line per panel under `panels`, nightly maintenance (`dream`), database state, remote access state |
+| `/health` | sources, effective settings, cache, logos, last ESP32 fetch (`esp32.alive=false`: panel stuck), one line per panel under `panels` (`away=true`: panel off or offline, no fetching for it), nightly maintenance (`dream`), database state, remote access state |
 | `/ok` | `ok` with 200, otherwise 503 and the reasons; for the Docker health check and an uptime monitor |
 | `/ok?panel=<id>` | the same for one panel only (fresh data for its region, its ESP32 fetching while it should be bright): one uptime-monitor entry per panel, also for a panel far away; 404 for an unknown id |
 | `/issues` | collected anomalies (below); `POST /issues/clear` empties the list |
@@ -209,6 +209,8 @@ Logos are trademarks of their owners; they stay on your server.
 | `/settings` | setup, then the settings on `/`; only with `SETTINGS_PAGE=1` |
 
 **`/ok`** is red when there was no fresh flight data for 15 minutes, the LAN panel hasn't fetched for 10 minutes (once it had), the code raised errors in the last hour, the database was put aside, a panel's frame requests were refused with 421 (see [LAN_HOSTS](#allowed-host-names-lan_hosts)), or, with remote access, the firmware trust list is outdated. Point an uptime monitor (Uptime Kuma or similar) at `http://<server>:8080/ok` and you only hear from it when something is really wrong; `docker ps` then shows the container as `unhealthy`. Use `/ok` for alerts, not as a liveness probe that restarts the container: most of what it reports isn't fixed by a restart. Remote panels don't count towards `/ok`; `panels list` and `/health` show when each panel last fetched.
+
+**Panels that are off.** When a panel's ESP32 hasn't fetched a frame for 15 minutes, the server stops fetching flights for it; if that applies to every panel, it fetches none at all. As soon as the panel asks for a frame again, flights are back within seconds. After a server restart every panel gets 15 minutes to report. A panel whose ESP32 has never connected is not paused, so the preview works before the hardware does. Statistics and the album don't grow during the pause.
 
 **`/issues`** collects anomalies with a counter, first and last occurrence, callsigns and an example. Clear after reviewing: `curl -X POST http://<server>:8080/issues/clear`.
 

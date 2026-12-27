@@ -94,7 +94,7 @@ class DisplayModel:
     alert: dict | None = None                          # Notfall-Squawk in der Nähe
 
     def to_json(self, **extra) -> str:
-        """Für /display.json; extra kommt dazu (etwa quiet: Ruhezeit, das weiß nur das Panel)."""
+        """Für /display.json; extra kommt dazu (etwa quiet: Ruhezeit, away: ESP32 weg, das weiß nur das Panel)."""
         d = asdict(self)
         for f in d["flights"]:
             f["other_airport"] = f.get("dest") if f["status"] != ARR else f.get("origin")

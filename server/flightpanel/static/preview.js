@@ -1,5 +1,5 @@
 // Das Panel und die Flüge in der Nähe (GET /): das Bild alle 2 s neu, die Flugzeuge alle 3 s aus display.json, und
-// der Zustand oben (Live, Ruhezeit, alte Daten) aus /health am LAN-Port, sonst aus display.json. Mit
+// der Zustand oben (Live, Ruhezeit, aus, alte Daten) aus /health am LAN-Port, sonst aus display.json. Mit
 // Einstellungsseite steht settings.js daneben: Es bekommt jedes Modell als Ereignis "model" (null: nicht abrufbar) und
 // sagt mit "look", welche Karte statt des Panels zu sehen sein soll (null: wieder das Panel). Eine Datei statt
 // eines Skripts in der Seite: Die Content-Security-Policy erlaubt nur Skripte vom Server selbst. Was aus ADS-B kommt
@@ -11,6 +11,7 @@
   const MODEL_MS = 3000;
   const HEALTH_MS = 10000;
   const MAX_FLIGHTS = 8;
+  const AWAY = "Das Panel ist aus oder offline";
 
   // ------------------------------------------------------------------------------------------------ Bild --
   // Erst laden, dann tauschen: Das Bild flackert nicht und bleibt stehen, wenn ein Abruf scheitert.
@@ -57,7 +58,8 @@
 
   if (health) {
     const check = () => fetch(health, { cache: "no-store" }).then((r) => r.json()).then((h) => {
-      if (h.brightness_now === 0) setState("quiet", "Ruhezeit: Das Panel ist dunkel");
+      if (h.away) setState("quiet", AWAY);
+      else if (h.brightness_now === 0) setState("quiet", "Ruhezeit: Das Panel ist dunkel");
       else if (h.model_stale) setState("warn", "Keine frischen Flugdaten");
       else setState("live", "Live");
     }).catch(() => setState("warn", "Server nicht erreichbar"));
@@ -158,13 +160,15 @@
       ? flights.length + (flights.length === 1 ? " Flug" : " Flüge") + (seen ? ", " + seen + " im Blick" : "")
       : "";
     if (flights.length) empty.textContent = "";
+    else if (m.away) empty.textContent = AWAY + ". Flüge kommen wieder, sobald es sich meldet.";
     else if (m.quiet) empty.textContent = "Ruhezeit: Das Panel ist dunkel und ruft keine Flugdaten ab.";
     else if (m.stale) empty.textContent = "Gerade keine frischen Flugdaten. Das Panel versucht es weiter.";
     else empty.textContent = "Gerade ist kein Flugzeug nah genug fürs Panel. Es zeigt solange Karten wie Uhr und "
       + "Wetter.";
     if (!upcoming(m)) nextLine.textContent = "";
     if (!health) {
-      if (m.quiet) setState("quiet", "Ruhezeit: Das Panel ist dunkel");
+      if (m.away) setState("quiet", AWAY);
+      else if (m.quiet) setState("quiet", "Ruhezeit: Das Panel ist dunkel");
       else setState(m.stale ? "warn" : "live", m.stale ? "Keine frischen Flugdaten" : "Live");
     }
   }

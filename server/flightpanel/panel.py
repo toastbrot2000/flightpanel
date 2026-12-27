@@ -10,6 +10,8 @@ Das Panel am LAN-Port (LAN_PANEL) ist eines davon; weitere legt panels add an.
 
 Ein Panel ruht in seiner Ruhezeit (QUIET_HOURS) und wenn es aus ist: Ein weiteres Panel, dessen Fenster weiter als
 PANEL_MAX_KM von seinem Flughafen liegt (config.too_far), ruft nicht ab, statt den Abruf für alle zu vergrößern.
+Und es pausiert, solange sein ESP32 weg ist (away, etwa ausgesteckt): Flüge, die niemand sieht, kosten nur Abrufe.
+Holt es wieder ein Bild, geht es sofort weiter (App.wake).
 
 Sein ESP32 holt das Bild über web.py (/panel/frame): Panel.fetched zählt die Abrufe, meldet Lücken in /issues und
 merkt sich die Diagnose, die es dabei schickt (vier Zahlen, web.parse_diag). Firmware bekommt es aus seinem Kanal
@@ -35,6 +37,7 @@ MAX_FETCH_KM = 250 * 1.852      # adsb.lol liefert höchstens 250 nm um einen Pu
 REGION_MERGE_KM = 150           # Panels verschiedener Flughäfen teilen sich einen Abruf, wenn er so klein bleibt
 DAY_MIN = 24 * 60
 ESP32_GAP_S = 30                # so lange ohne Abruf des Bildes: eine Lücke in /issues (esp32_gap)
+AWAY_S = 15 * 60                # ... und so lange: Pause, für dieses Panel keine Flüge mehr abrufen (Panel.away)
 
 
 def fetch_circle(cfgs: list[Config]) -> tuple[float, float, float]:
@@ -86,10 +89,11 @@ def fw_channel(stored) -> str:
 
 class Panel:
     def __init__(self, app: "App", pid: str, cfg: Config, created: float = 0.0, updated: float = 0.0,
-                 off: str | None = None, channel: str = "stable"):
+                 off: str | None = None, channel: str = "stable", seen_at: float | None = None):
         """app: was alle Panels teilen (db, names, rare, logos, catalog) und je Flughafen (metar_for, airfield_for).
         created und updated: die Zeitstempel seiner Zeile in der Datenbank, an denen main.App Änderungen erkennt.
-        off: warum es nicht abruft (config.too_far), sonst None. channel: sein Firmware-Kanal (fw_channel)."""
+        off: warum es nicht abruft (config.too_far), sonst None. channel: sein Firmware-Kanal (fw_channel).
+        seen_at: wann sein ESP32 vor diesem Start zuletzt da war (Db.panel_seen), None: noch nie."""
         self.app = app
         self.id = pid
         self.created = created
@@ -104,6 +108,7 @@ class Panel:
                                   landing_course=self.airfield.landing_course if self.airfield else None)
         self.renderer: Renderer | None = None
         self.last_frame_fetch = 0.0     # setzt fetched() bei jedem Abruf des Bildes
+        self.seen_before = bool(seen_at)        # sein ESP32 war schon vor diesem Start da (away)
         self.frame_count = 0
         self.diag: dict[str, int] = {}  # was sein ESP32 beim letzten Abruf meldete: nur Zahlen (web.parse_diag)
         self.configure(cfg, updated, off, channel)
@@ -148,13 +153,22 @@ class Panel:
             await tr.update_passes(now)
 
     def active(self, now: float) -> bool:
-        """Ruft es gerade ab? Nicht in seiner Ruhezeit (im Mock-Modus nie) und nicht, wenn es aus ist."""
-        return self.off is None and (self.cfg.mock or self.cfg.brightness(now) > 0)
+        """Ruft es gerade ab? Nicht in seiner Ruhezeit (im Mock-Modus nie), nicht, wenn es aus ist, und nicht,
+        solange sein ESP32 weg ist (away)."""
+        return self.off is None and (self.cfg.mock or self.cfg.brightness(now) > 0) and not self.away(now)
+
+    def away(self, now: float) -> bool:
+        """Ist sein ESP32 weg, also seit AWAY_S kein Bild mehr abgerufen? Nach einem Neustart des Servers zählt die
+        Zeit ab dem Start, so lange hat ein laufendes Panel, sich zu melden. Ein Panel, dessen ESP32 noch nie da war,
+        gilt nicht als weg: Wer den Server erst einrichtet, sieht in der Vorschau trotzdem Flüge. Im Mock-Modus nie."""
+        if self.cfg.mock or not (self.last_frame_fetch or self.seen_before):
+            return False
+        return now - (self.last_frame_fetch or self.app.started) > AWAY_S
 
     def rest(self) -> None:
-        """Ruhezeit oder aus: Panel schwarz, nichts abrufen. Das letzte Lagebild gilt nicht mehr: Flüge weg, Daten
-        als alt markiert, sonst zeigte die Vorschau bis zum Morgen dieselben Flüge."""
-        if not self.model.stale:
+        """Ruhezeit, aus oder weg: nichts abrufen. Das letzte Lagebild gilt nicht mehr: Flüge weg, Daten als alt
+        markiert, sonst zeigte die Vorschau bis zum nächsten Abruf dieselben Flüge."""
+        if not (self.model.stale and self.model.empty):
             self.model = replace(self.model, flights=[], empty=True, stale=True)
 
     def covers(self, s: State) -> bool:
@@ -165,7 +179,10 @@ class Panel:
     def fetched(self, now: float, diag: dict[str, int]) -> None:
         """Sein ESP32 hat das Bild abgerufen (web.py, /panel/frame; ein 304 zählt auch). Eine Lücke über ESP32_GAP_S
         kommt nach /issues, beim Panel am LAN-Port wie bisher unter "frames", sonst unter "frames <id>". diag: was es
-        dabei meldete (web.parse_diag); es gilt, was der letzte Abruf schickte."""
+        dabei meldete (web.parse_diag); es gilt, was der letzte Abruf schickte. War es weg (away), holt der Server
+        gleich wieder Flüge, statt das Ende seiner Wartezeit abzuwarten."""
+        if self.away(now):
+            self.app.wake.set()
         if self.last_frame_fetch and now - self.last_frame_fetch > ESP32_GAP_S:
             key = "frames" if self.id == self.cfg.lan_panel else f"frames {self.id}"
             self.app.issues.note("esp32_gap", key, gap_s=round(now - self.last_frame_fetch))
@@ -174,10 +191,12 @@ class Panel:
         self.diag = diag
 
     def summary(self, now: float) -> dict:
-        """Für /health: was es zeigt, ob es aus ist, wann sein ESP32 zuletzt da war und was es dabei meldete."""
+        """Für /health: was es zeigt, ob es aus oder weg ist, wann sein ESP32 zuletzt da war und was er
+        dabei meldete."""
         age = now - self.last_frame_fetch if self.last_frame_fetch else None
         return {"flights": len(self.model.flights), "model_stale": self.model.stale,
                 "brightness_now": self.renderer.brightness(now), "off": self.off,
+                "away": self.away(now),
                 "airport": self.cfg.local_airport_iata or "-",     # nie region_key: ohne Flughafen wäre das die Lage
                 "esp32": {"last_fetch_age_s": round(age) if age is not None else None, "fetches": self.frame_count,
                           "alive": age is not None and age < 300, "diag": dict(self.diag)}}

@@ -212,6 +212,7 @@ class App:
         self.refused_at = 0.0                   # und wann die letzte kam; der Host selbst wird nie gemerkt
         self.last_dream: dict | None = None     # was das letzte nächtliche Aufräumen getan hat
         self._dream_day: str | None = None
+        self.wake = asyncio.Event()             # ein Panel ist wieder da: gleich abrufen (Panel.fetched)
         self._stop = asyncio.Event()
         self._tasks: list[asyncio.Task] = []
 
@@ -301,7 +302,7 @@ class App:
             if fw_channel(channel) != channel:
                 log.warning("Panel %s: Firmware-Kanal %r gibt es nicht, es gilt stable (panels channel)", pid, channel)
             if p is None or p.created != row["created"]:
-                self.panels[pid] = Panel(self, pid, cfg, row["created"], row["updated"], off, channel)
+                self.panels[pid] = Panel(self, pid, cfg, row["created"], row["updated"], off, channel, row["seen_at"])
                 log.info("Panel %s: %d Einstellungen", pid, len(row["settings"]))
             else:
                 p.configure(cfg, row["updated"], off, channel)
@@ -402,8 +403,14 @@ class App:
         return await self.opensky.fetch(union_bbox(cfgs))
 
     async def poll_loop(self) -> None:
+        """Abrufen, warten, wieder von vorn; kommt ein Panel zurück, das weg war, endet das Warten sofort (wake)."""
         while not self._stop.is_set():
-            await asyncio.sleep(await self.poll_once(time.time()))
+            self.wake.clear()               # vor dem Abruf: Wer währenddessen zurückkommt, ist gleich danach dran
+            wait = await self.poll_once(time.time())
+            try:
+                await asyncio.wait_for(self.wake.wait(), wait)
+            except TimeoutError:
+                pass
 
     async def poll_once(self, t0: float) -> float:
         """Ein Durchgang der Abrufschleife: Panels nachziehen (panels.py), die ruhenden schwarz, für die anderen
@@ -416,7 +423,7 @@ class App:
         for p in self.panels.values():
             if p not in active:
                 p.rest()
-        if not active:                      # alle in der Ruhezeit (oder aus): nichts abrufen
+        if not active:                      # alle in der Ruhezeit (oder aus, oder weg): nichts abrufen
             return REST_S
         self.counters["polls"] += 1
         try:
@@ -659,7 +666,8 @@ class App:
 
     def problems(self, now: float, panel: Panel | None = None) -> list[str]:
         """Was gerade nicht stimmt, für GET /ok (Docker-Healthcheck, Uptime-Monitor); leer heißt alles gut. Alte
-        Flugdaten zählen, solange ein Panel hell ist; ein ESP32, das nicht mehr abruft, nur am LAN-Port: Ein
+        Flugdaten zählen, solange ein Panel hell und nicht weg ist (Panel.away, dann pausiert es); ein ESP32,
+        das nicht mehr abruft, nur am LAN-Port: Ein
         Freund, der den Stecker zieht, macht den Server nicht ungesund. In der Ruhezeit ist dunkel normal. Mit
         panel (GET /ok?panel=<id>, ein Uptime-Monitor je Panel, auch eines weit weg) nur dieses eine: alte
         Flugdaten seiner Region und sein ESP32, solange es hell sein sollte. Eine 421
@@ -671,12 +679,12 @@ class App:
         if panel is not None:
             if panel.off is None and panel.cfg.brightness(now) > 0:
                 age = now - (panel.last_ok or self.started)
-                if age > OK_STALE_S:
+                if age > OK_STALE_S and not panel.away(now):
                     out.append(f"keine frischen Flugdaten seit {age / 60:.0f} min")
                 if panel.frame_count and now - panel.last_frame_fetch > OK_ESP32_S:
                     out.append(f"ESP32 holt seit {(now - panel.last_frame_fetch) / 60:.0f} min keine Bilder")
             return out
-        if any(p.off is None and p.cfg.brightness(now) > 0 for p in self.panels.values()):
+        if any(p.off is None and p.cfg.brightness(now) > 0 and not p.away(now) for p in self.panels.values()):
             age = now - (self.last_model_ok or self.started)
             if age > OK_STALE_S:
                 out.append(f"keine frischen Flugdaten seit {age / 60:.0f} min")
@@ -722,6 +730,7 @@ class App:
             "brightness_now": lan.renderer.brightness(now),
             "model_age_s": round(now - self.last_model_ok) if self.last_model_ok else None,
             "model_stale": lan.model.stale,
+            "away": lan.away(now),
             "flights": len(lan.model.flights),
             "source": None if cfg.mock else {
                 "configured": cfg.source,
