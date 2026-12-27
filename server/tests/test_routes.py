@@ -292,6 +292,67 @@ def test_hexdb_counts_only_with_the_movement():
     assert fits(ber, nce, state(lat=lat, lon=lon, alt=1500, track=200, vrate=10), "dep")
 
 
+def test_hexdb_near_home_needs_the_right_height_and_climb():
+    from flightpanel.build import _Builder
+    b = _Builder(make_cfg(), FakeAdsb(), NAMES, None, None)
+
+    def fits(o, d, bearing, km, hint=None, **kw):
+        lat, lon = destination(*BER, bearing, km)
+        return b._moves_along({"origin": o[0], "dest": d[0], "origin_pos": o[1], "dest_pos": d[1]},
+                              state(lat=lat, lon=lon, **kw), hint)
+
+    ber, nce, muc, waw = ("BER", BER), ("NCE", NCE), ("MUC", MUC), ("WAW", WAW)
+    # Gegenanflug nach Westen: Sinkflug, also kein Start nach Nizza
+    assert not any(fits(ber, nce, 330, km, alt=alt, track=240, vrate=-6) for km, alt in ((34, 3600), (28, 3100)))
+    # Anflug von Westen, waagerecht: kein Start nach Warschau
+    assert not any(fits(ber, waw, 270, km, alt=2700, track=88, vrate=0) for km in (42, 34, 28))
+    # Überflug in Reiseflughöhe landet und startet hier nicht
+    assert not any(fits(muc, ber, 190, km, alt=11000, track=10, vrate=0) for km in (60, 38, 30))
+    assert not fits(ber, waw, 90, 28, alt=11000, track=88, vrate=2)
+    # Start, der waagerecht fliegt und darum als Landung gilt
+    assert not fits(nce, ber, 249, 12, "arr", alt=1500, track=249, vrate=0)
+    # Richtig bleibt richtig: Sinkflug aus der Reise, waagerecht im Anflug, waagerecht nach dem Start
+    assert fits(nce, ber, 210, 130, alt=9000, track=30, vrate=-8)
+    assert fits(nce, ber, 210, 35, "arr", alt=2000, track=30, vrate=0)
+    assert fits(ber, nce, 210, 35, "dep", alt=3000, track=210, vrate=0)
+
+
+def test_turning_back_keeps_the_route_the_track_confirms():
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "BER", "origin_pos": list(BER)}
+
+    out = {"origin": "BER", "dest": "NCE", "origin_pos": list(BER), "dest_pos": list(NCE)}
+    adsb = FakeAdsb({"EWG77": out})
+    back = Hex(Stop("NCE", *NCE), Stop("BER", *BER))
+    lat, lon = destination(*BER, 210, 420)
+    for squawk, origins, route in (("", Origins(), ("BER", "NCE")), ("", None, ("NCE", "BER")),
+                                   ("7700", None, ("", ""))):
+        s = state(cs="EWG77", lat=lat, lon=lon, alt=5500, track=25, vrate=0, squawk=squawk)
+        f = asyncio.run(build_model(make_cfg(radius_km=800), [s], adsb, NAMES, hexdb=back, origins=origins)).flights
+        assert (f[0].origin, f[0].dest) == route
+
+
+def test_track_adds_the_origin_and_keeps_a_known_destination():
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "CPH", "origin_pos": [55.6179, 12.656]}
+
+    s = state(cs="EWG77", lat=52.5, lon=13.4, alt=5500, track=200)
+    adsb = FakeAdsb({"EWG77": {"origin": "", "dest": "NCE"}})
+    f = asyncio.run(build_model(make_cfg(), [s], adsb, NAMES, origins=Origins())).flights[0]
+    assert (f.origin, f.dest) == ("CPH", "NCE")
+
+
+def test_arrivals_keep_the_operator_name_without_an_origin():
+    lat, lon = destination(*BER, 69, 15)
+    s = state(cs="SVI8222", lat=lat, lon=lon, alt=800, track=249, vrate=-4)
+    adsb = FakeAdsb(airlines={"SVI": "Sundance Express Ltd"})
+    m = [asyncio.run(build_model(make_cfg(), [s], adsb, NAMES, hexdb=h)).arrivals[0]
+         for h in (None, Hex(Stop("NCE", *NCE), Stop("BER", *BER)))]
+    assert m[0]["airline"] == m[1]["airline"] != "SVI8222" and m[1]["origin"] == ""
+
+
 def test_hexdb_answers_are_checked_and_cached(tmp_path):
     class Answer:
         def __init__(self, status, body):
