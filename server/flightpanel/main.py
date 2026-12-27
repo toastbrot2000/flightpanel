@@ -180,7 +180,7 @@ class App:
         self.names = load_airlines(data)
 
         # Quellen, für alle Panels gemeinsam
-        self.adsblol = AdsbLol(self.session)
+        self.adsblol = AdsbLol(self.session, cfg.adsblol_key)
         self.adsbfi = AdsbFi(self.session)
         self.opensky = OpenSky(self.session, cfg.opensky_client_id, cfg.opensky_client_secret)
         self.adsb = AdsbDb(self.session, cfg.adsbdb_base, self.cache, self.issues)
