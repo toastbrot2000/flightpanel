@@ -355,8 +355,13 @@ def test_the_bright_tracker_finds_the_passes_a_plain_tracker_finds():
                     if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None]
             got = BrightTracker(cfg, cat).compute(t)
             assert len(got) == len(want)
-            for (p, _, _), w in zip(got, sorted(want, key=lambda p: p.start), strict=True):
-                assert abs(p.max_time - w.max_time) <= 30 and abs(p.max_elev - w.max_elev) < 3
+            for (p, _, tr), w in zip(got, sorted(want, key=lambda p: p.start), strict=True):
+                assert abs(p.start - w.view_start) <= 30 and w.start - 30 <= p.start <= p.end <= w.end + 30
+                for s in (p.start, p.end):                      # von Anfang bis Ende im Sichtfeld
+                    az, el, _, lit = tr.state(s)
+                    assert lit and (az - view[0]) % 360 <= cfg.view_span and el >= cfg.view_min_elev
+                if view == (0, 360):
+                    assert abs(p.max_time - w.max_time) <= 30 and abs(p.max_elev - w.max_elev) < 3
             found += len(got)
     assert found > 0
 

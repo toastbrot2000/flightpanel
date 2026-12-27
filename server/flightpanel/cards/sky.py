@@ -52,6 +52,7 @@ def _tracker(cid: str, ctx: Ctx):
     return ctx.astro.get(cid) if isinstance(ctx.astro, dict) else None
 
 
+LEAD_S = 30 * 60         # so lange vorher kündigt die Karte ISS, Tiangong und Starlink-Ketten an
 WAKE_S = 5 * 60          # so lange vor einem Überflug geht ein dunkles Panel an (IDLE_OFF): Zeit, ans Fenster zu gehen
 
 
@@ -72,7 +73,8 @@ def sat_cond(cid: str, ctx: Ctx):
         return Hit({"pass": p, "now": True, "az": st[0], "el": st[1], "label": label, "n": n},
                    urgent=cid in ("iss", "tiangong"), weight=3 if cid in ("starlink", "bright") else None,
                    wake=True)
-    if 0 < p.start - ctx.now <= 30 * 60:
+    # Helle Satelliten gibt es viele: erst, wenn es Zeit ist, ans Fenster zu gehen
+    if 0 < p.start - ctx.now <= (WAKE_S if cid == "bright" else LEAD_S):
         return Hit({"pass": p, "now": False, "label": label, "n": n}, weight=3 if p.start - ctx.now < 600 else 2,
                    wake=p.start - ctx.now <= WAKE_S)
     return None

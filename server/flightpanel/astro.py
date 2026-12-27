@@ -447,14 +447,15 @@ class Tracker:
         c = self.cfg
         return (az - c.view_from) % 360 <= c.view_span and c.view_min_elev <= el <= c.view_max_elev
 
-    def compute_passes(self, start: float, hours: float = PASS_HOURS) -> list[Pass]:
-        """Sichtbare Überflüge ab start, in PASS_STEP_S-Schritten."""
+    def compute_passes(self, start: float, hours: float = PASS_HOURS, in_view: bool = False) -> list[Pass]:
+        """Sichtbare Überflüge ab start, in PASS_STEP_S-Schritten. in_view: nur die Abschnitte im Sichtfeld, jeder für
+        sich ein Überflug."""
         out: list[Pass] = []
         cur: Pass | None = None
         t, end = start, start + hours * 3600
         while t <= end:
             st = self.state(t)
-            if self._visible(t, st):
+            if self._visible(t, st) and (not in_view or self._in_view(st[0], st[1])):
                 az, el = st[0], st[1]
                 if cur is None:
                     cur = Pass(start=t, end=t, max_elev=el, max_time=t, az_start=az, az_end=az)
@@ -634,7 +635,8 @@ def bright_name(name: str) -> str | None:
 class BrightTracker:
     """Die hellen Satelliten (Catalog.bright) von einem Fenster aus, mit der Schnittstelle eines Trackers: der nächste
     Überflug irgendeines, der mindestens BRIGHT_MIN_ELEV hoch kommt und durchs Sichtfeld geht (es sind genug, die
-    übrigen wären nur Unruhe); label nennt ihn. Gesucht wird nur, solange es dunkel ist, erst grob, dann fein."""
+    übrigen wären nur Unruhe); label nennt ihn. Ein Überflug zählt hier nur, solange er im Sichtfeld ist: Die Karte
+    kommt kurz vorher und geht mit ihm. Gesucht wird nur, solange es dunkel ist, erst grob, dann fein."""
 
     def __init__(self, cfg, catalog: "Catalog"):
         self.cfg = cfg
@@ -670,7 +672,8 @@ class BrightTracker:
                 done = t + 20 * 60          # länger ist keiner dieser Satelliten am Himmel
                 for p in tr.compute_passes(t - BRIGHT_STEP_S, hours=21 / 60):
                     if p.max_elev >= BRIGHT_MIN_ELEV and p.view_start is not None:
-                        out.append((p, label, tr))
+                        span_h = (p.end - p.start + PASS_STEP_S / 2) / 3600
+                        out += [(w, label, tr) for w in tr.compute_passes(p.start, span_h, in_view=True)]
         return sorted(out, key=lambda x: x[0].start)
 
     async def update_passes(self, now: float) -> None:
