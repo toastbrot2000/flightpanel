@@ -82,7 +82,7 @@ FAR_MAX = 80            # "Wie weit" höchstens, km; für weitere Panels höchst
 ITEMS = (
     ("airport", "Am Flughafen", "Starts, Landungen, Landerichtung und das Wetter am Platz.", (
         ("Starts und Landungen", "Wer gerade startet und wer als Nächstes landet.",
-         ("departures", "arrivals", "curfew")),
+         ("departures", "arrivals", "goaround", "curfew")),
         ("Landerichtung", "Aus welcher Richtung gelandet wird, und wenn sie wechselt.", ("runway", "runway_change")),
         ("Wetter", "Wenn Wolken erklären, warum nichts zu sehen ist.", ("weather",)))),
     ("air", "In der Luft", "Was gleich in dein Fenster fliegt, ein Radar und seltene Flugzeuge.", (

@@ -113,3 +113,32 @@ def test_each_airport_has_its_own_course_and_the_old_key_is_taken_over_once(tmp_
     db.state_set("course", {"now": 69, "prev": None, "since": t, "seen": t})       # alt geändert: zählt nicht mehr
     assert Airfield(db, "BER", legacy=True).course == 249
     assert Airfield(db).key == "course"                                            # ohne Flughafen wie bisher
+
+
+def _approach(eta_s):
+    return DisplayModel(arrivals=[{"icao24": "3c0001", "callsign": "EWG9SK", "airline": "Eurowings", "eta_s": eta_s}])
+
+
+def _run(tmp_path, *steps):
+    """Je Schritt (Sekunden, Landezeit oder None, Höhe, Steigen in m/s, am Boden)."""
+    af, t = Airfield(make_db(tmp_path), "BER"), 1_800_000_000
+    for dt, eta, alt, vrate, ground in steps:
+        s = state(cs="EWG9SK", alt=alt, vrate=vrate, ground=ground)
+        af.observe(_approach(eta) if eta is not None else DisplayModel(), t + dt, [s])
+    return af.go_around
+
+
+def test_a_go_around_is_a_climb_after_short_final(tmp_path):
+    g = _run(tmp_path, (0, 60, 300, -3.5, False), (20, 40, 220, -3.5, False), (40, 30, 280, 8, False),
+             (60, None, 520, 10, False), (80, None, 800, 10, False))
+    assert g["callsign"] == "EWG9SK" and g["airline"] == "Eurowings" and g["at"] == 1_800_000_060
+
+
+def test_other_climbs_are_no_go_around(tmp_path):
+    landed = ((0, 60, 300, -3.5, False), (20, 20, 100, -3.5, False),
+              (40, None, 48, 0, True), (100, None, 500, 9, False))
+    assert _run(tmp_path, *landed) is None
+    assert _run(tmp_path, (0, 300, 900, -3.5, False), (20, None, 1200, 9, False)) is None      # noch weit weg
+    assert _run(tmp_path, (0, 60, 300, 0, False), (20, None, 600, 9, False)) is None           # sank nicht
+    assert _run(tmp_path, (0, 60, 300, -3.5, False), (200, None, 700, 9, False)) is None       # zu lange her
+
