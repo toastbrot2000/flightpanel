@@ -17,7 +17,6 @@ Sein ESP32 holt das Bild über web.py (/panel/frame): Panel.fetched zählt die A
 merkt sich die Diagnose, die es dabei schickt (vier Zahlen, web.parse_diag). Firmware bekommt es aus seinem Kanal
 (channel: stable oder canary, DATA_DIR/firmware/<Kanal>/)."""
 
-from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from .astro import BrightTracker, Tracker, TrainTracker
@@ -166,10 +165,12 @@ class Panel:
         return now - (self.last_frame_fetch or self.app.started) > AWAY_S
 
     def rest(self) -> None:
-        """Ruhezeit, aus oder weg: nichts abrufen. Das letzte Lagebild gilt nicht mehr: Flüge weg, Daten als alt
-        markiert, sonst zeigte die Vorschau bis zum nächsten Abruf dieselben Flüge."""
-        if not (self.model.stale and self.model.empty):
-            self.model = replace(self.model, flights=[], empty=True, stale=True)
+        """Ruhezeit, aus oder weg: nichts abrufen. Das letzte Lagebild gilt nicht mehr: Flüge, Landefolge, Notfall und
+        alles am Himmel weg (die Webseite zeichnet around), Daten als alt markiert. Eine Pause kann Wochen dauern; es
+        bleibt nur, was auch dann stimmt: woher und wann die Daten kamen, Landerichtung und letzte Bewegung am Platz."""
+        m = self.model
+        self.model = DisplayModel(generated_at=m.generated_at, source=m.source, stale=True, empty=True,
+                                  landing_course=m.landing_course, last_airport_move=m.last_airport_move)
 
     def covers(self, s: State) -> bool:
         """Liegt das Flugzeug in seinem Abrufradius? Nur das zählt in seine Statistik; der gemeinsame Abruf reicht

@@ -1063,13 +1063,14 @@ def test_a_panel_that_is_gone_is_not_fetched_for(tmp_path):
                 p.fetched(t, {})
             await app.poll_once(t + AWAY_S)                             # noch eine kurze Lücke
             both, = calls
-            assert home.model.flights and not home.away(t + AWAY_S)
+            assert home.model.flights and home.model.around and not home.away(t + AWAY_S)
             home.model = replace(home.model, stale=True)               # auch gedimmte Flüge gehen weg
             t += AWAY_S + 1
             anna.fetched(t, {})
             await app.poll_once(t)
             assert calls == [both, (anna.cfg.home_lat, anna.cfg.home_lon, anna.cfg.fetch_radius_km)]
             assert home.away(t) and home.model.flights == [] and home.model.empty and home.model.stale
+            assert not (home.model.around or home.model.nearby or home.model.arrivals or home.model.alert)
             assert home.summary(t)["away"] and not anna.summary(t)["away"]
             t += 2 * AWAY_S
             assert await app.poll_once(t) == REST_S and len(calls) == 2    # beide weg
