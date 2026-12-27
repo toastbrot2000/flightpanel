@@ -257,11 +257,11 @@ class _Builder:
                 route = {**route, "airline": operator}
         hint = self.recent.hint(s) if self.recent is not None else None
         leg = leg_route(self.stops.get(s.callsign) or [], s, self.cfg.local_airport_iata, hint)
-        if leg and route_plausible(leg, s.lat, s.lon):
+        if leg and route_plausible(leg, s.lat, s.lon) and (self._fits(leg, s) or not self._fits(route, s)):
             route = {**route, **leg}
         if self.hexdb is not None and code and not self._fits(route, s):
             leg = leg_route(await self.hexdb.stops(s.callsign), s, self.cfg.local_airport_iata, hint)
-            if leg and self._fits(leg, s):
+            if leg and self._fits(leg, s) and not self._maybe_landing(leg, s, hint):
                 route = {**route, **leg}
         away = route_plausible(route, s.lat, s.lon) and flying_away(route, s)
         if away:
@@ -269,6 +269,13 @@ class _Builder:
         if away or returning(self.cfg, s, route, hint):
             route = {k: v for k, v in route.items() if k not in ("origin", "dest", "origin_pos", "dest_pos")}
         return route
+
+    def _maybe_landing(self, route: dict, s: State, hint: str | None) -> bool:
+        """Tief am Heimatflughafen, die Route beginnt dort, aber es steigt nicht: vielleicht der Hinflug eines
+        Flugzeugs, das gerade zurückkommt."""
+        return (route["origin"] == self.cfg.local_airport_iata and not s.on_ground and hint != "dep"
+                and (s.alt_m or 0) < TERMINAL_ALT_M and (s.vrate_ms or 0) < 1.0
+                and haversine_km(self.cfg.airport_lat, self.cfg.airport_lon, s.lat, s.lon) < APPROACH_AREA_KM)
 
     @staticmethod
     def _fits(route: dict, s: State) -> bool:

@@ -44,24 +44,19 @@ class HexDb:
             return []
         try:
             async with self.session.get(URL.format(callsign=callsign), timeout=aiohttp.ClientTimeout(total=6)) as r:
-                if r.status == 429:
-                    self.pause.rest()
-                elif r.status >= 500:
-                    self.pause.failed(callsign)
-                elif r.status >= 400:
-                    self.pause.worked()
                 if r.status == 404:
                     route = ""
-                elif r.status != 200:
-                    raise RuntimeError(f"HTTP {r.status}")
-                else:
+                elif r.status == 200:
                     j = await r.json(content_type=None)
-                    self.pause.worked()
                     route = j.get("route") if isinstance(j, dict) else ""
+                else:
+                    if r.status in (401, 403, 429):         # will uns nicht: alle warten
+                        self.pause.rest()
+                    raise RuntimeError(f"HTTP {r.status}")
+            self.pause.worked()
             self.last_error = None
         except Exception as e:
-            if isinstance(e, TimeoutError | aiohttp.ClientConnectionError | aiohttp.ClientPayloadError):
-                self.pause.failed(callsign)
+            self.pause.failed(callsign)
             self.last_error = error_text(e)
             log.warning("hexdb %s: %s", callsign, self.last_error)
             if self.issues is not None:

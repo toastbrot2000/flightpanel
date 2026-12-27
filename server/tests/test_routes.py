@@ -4,7 +4,7 @@ Plausibilität."""
 import asyncio
 
 from conftest import BER, DATA, NAMES, FakeAdsb, make_cfg, state
-from flightpanel.airlines import route_plausible
+from flightpanel.airlines import flying_away, route_plausible
 from flightpanel.airport import Recent, returning
 from flightpanel.build import build_model
 from flightpanel.cache import Cache
@@ -210,6 +210,30 @@ def test_hexdb_is_asked_only_without_a_fitting_route():
     assert _flight(_over(15), FakeAdsb(), hexdb=wrong) == ("", "")
 
 
+def test_the_right_direction_wins_whichever_source_has_it():
+    class Lists:
+        async def routes(self, states):
+            return {"EWG77": stops(("BER", BER), ("NCE", NCE))}
+
+    back = {"EWG77": {"origin": "NCE", "dest": "BER", "origin_pos": list(NCE), "dest_pos": list(BER)}}
+    assert _flight(_over(15), FakeAdsb(back), route_files=Lists()) == ("NCE", "BER")
+
+
+def test_a_detour_is_not_the_way_back():
+    """Helsinki-Tokio um Russland herum: erst nach Süden, weg von beiden."""
+    route = {"origin_pos": [60.32, 24.96], "dest_pos": [35.76, 140.39]}
+    assert not flying_away(route, state(lat=56, lon=24, alt=10000, track=180))
+
+
+def test_hexdb_does_not_turn_an_arrival_into_a_departure():
+    lat, lon = destination(BER[0], BER[1], 69, 25)
+    only_out = Hex(Stop("BER", *BER), Stop("NCE", *NCE))
+    for vrate, dest in ((0, ""), (8, "NCE")):
+        s = state(cs="EWG77", lat=lat, lon=lon, alt=2000, track=249, vrate=vrate)
+        f = asyncio.run(build_model(make_cfg(), [s], FakeAdsb(), NAMES, hexdb=only_out)).flights[0]
+        assert f.dest == dest
+
+
 def test_hexdb_answers_are_checked_and_cached(tmp_path):
     class Answer:
         def __init__(self, status, body):
@@ -239,7 +263,9 @@ def test_hexdb_answers_are_checked_and_cached(tmp_path):
     assert [s.iata for s in asyncio.run(hexdb.stops("EWG77"))] == ["BER", "NCE"] and len(session.urls) == 1
     assert asyncio.run(hexdb.stops("EWG78")) == [] == asyncio.run(hexdb.stops("EWG79")) and not hexdb.last_error
     assert asyncio.run(hexdb.stops("EWG80")) == [] and hexdb.last_error == "HTTP 503"
-    assert asyncio.run(hexdb.stops("../x")) == [] == asyncio.run(hexdb.stops("DEABC")) and len(session.urls) == 4
+    session.answers.append(Answer(403, {}))
+    assert asyncio.run(hexdb.stops("EWG81")) == [] == asyncio.run(hexdb.stops("EWG82")) and len(session.urls) == 5
+    assert asyncio.run(hexdb.stops("../x")) == [] == asyncio.run(hexdb.stops("DEABC")) and len(session.urls) == 5
 
 
 def test_round_trip_takes_the_leg_the_plane_is_on():

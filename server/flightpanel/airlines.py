@@ -92,14 +92,16 @@ def route_plausible(route: dict, lat: float, lon: float) -> bool:
 
 
 def flying_away(route: dict, s: State) -> bool:
-    """Fliegt das Flugzeug vom Ziel seiner Route weg? Dann ist sie veraltet oder der Hinflug, auch wenn die Position
-    passt. Nur unterwegs: tief oder in Flughafennähe zeigen Abflug und Anflug in jede Richtung."""
+    """Fliegt das Flugzeug vom Ziel seiner Route weg und auf ihren Anfang zu? Dann ist sie der Hinflug oder veraltet,
+    auch wenn die Position passt. Ein Umweg um gesperrten Luftraum führt dagegen von beiden weg. Nur unterwegs:
+    tief oder in Flughafennähe zeigen Abflug und Anflug in jede Richtung."""
     o, d = route.get("origin_pos"), route.get("dest_pos")
     if not (o and d) or s.on_ground or s.track_deg is None or s.alt_m is None or s.alt_m < CRUISE_M:
         return False
     if min(haversine_km(s.lat, s.lon, *o), haversine_km(s.lat, s.lon, *d)) < AWAY_KM:
         return False
-    return angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *d)) > AWAY_DEG
+    return (angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *d)) > AWAY_DEG
+            and angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, *o)) < 180 - AWAY_DEG)
 
 
 def note_operator(issues: Issues, s: State, route: dict, names: dict[str, dict], airline: bool) -> None:
