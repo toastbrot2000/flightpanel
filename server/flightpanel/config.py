@@ -331,6 +331,7 @@ class Config:
     mock: bool = _env("MOCK", False)
     source: str = _env("SOURCE", "adsblol", str.lower)
     poll_interval: int = _env("POLL_INTERVAL", 20, _int(5))
+    adsblol_key: str = _env("ADSBLOL_KEY", "")              # mehr als 500 Abrufe am Tag, siehe adsblol.py
     opensky_client_id: str = _env("OPENSKY_CLIENT_ID", "")
     opensky_client_secret: str = _env("OPENSKY_CLIENT_SECRET", "")
     # Routen: offene Streckenlisten zuerst (routes.py), dann adsbdb; ohne Route der Abflughafen aus der Flugspur
