@@ -371,7 +371,7 @@ def test_route_with_city_names():
         return r._second_line(replace(fl(), origin=origin, dest=dest, **kw), avail)
 
     assert second("MXP", "BER") == "Mailand→BER" and second("BER", "MXP") == "BER→Mailand"
-    assert second("LHR", "WAW") == "London→Warschau"
+    assert second("LHR", "WAW") == "LHR→WAW"                          # Städte nur in der großen Schrift
     assert second("MXP", "") == "Mailand→?"                           # ehrliches Fragezeichen
     assert second("LHR", "LGW") == "LHR→LGW"                          # zweimal London sagt nichts
     assert second("ZZZ", "BER") == "ZZZ→BER"                          # Stadt unbekannt
