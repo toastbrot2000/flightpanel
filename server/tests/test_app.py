@@ -686,7 +686,7 @@ def test_one_poll_serves_every_panel_with_one_fetch(tmp_path):
     shutil.copy(os.path.join(DATA, "airlines.json"), tmp_path)
     panel_rows(tmp_path, anna=ANNA)
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     lat, lon = destination(BER[0], BER[1], 69, 15)
     states = [state(icao="a1", cs="EZY1", lat=52.55, lon=13.42, alt=1500),          # nur bei home
               state(icao="b1", cs="DLH2", lat=52.40, lon=14.06, alt=1500),          # nur bei anna
@@ -715,6 +715,43 @@ def test_one_poll_serves_every_panel_with_one_fetch(tmp_path):
             assert "b1" in anna.stats.day["aircraft"] and "b1" not in home.stats.day["aircraft"]
             assert app.issues.items["unknown_operator:XYZ"]["seen"] == 1          # einmal je Abruf, nicht je Panel
             assert app.counters["polls"] == 1 and app.last_model_ok > 0
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_an_error_in_one_panel_leaves_the_others_alone(tmp_path, monkeypatch):
+    """Ein Fehler beim Modell eines Panels steht in /issues und lässt nur dieses altern; das andere bekommt frische
+    Daten. Scheitern alle, gilt der Durchgang als gescheitert."""
+    from flightpanel import main as main_module
+
+    panel_rows(tmp_path, anna=ANNA)
+    cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
+                   route_files=False, track_origin=False)
+    real, broken = main_module.build_model, {"home"}
+
+    async def fetch(lat, lon, radius_km):
+        return [state(icao="b1", cs="DLH2", lat=52.40, lon=14.06, alt=1500)]
+
+    async def run():
+        app = App(cfg, env={})
+        ids = {id(p.cfg): pid for pid, p in app.panels.items()}
+
+        async def build(cfg, *args, **kw):
+            if ids[id(cfg)] in broken:
+                raise KeyError("kaputt")
+            return await real(cfg, *args, **kw)
+
+        monkeypatch.setattr(main_module, "build_model", build)
+        try:
+            app.adsb, app.adsblol.fetch, t = FakeAdsb(), fetch, time.time()
+            await app.poll_once(t)
+            assert app.panels["anna"].last_ok == t == app.last_model_ok and app.panels["home"].last_ok != t
+            assert "b1" in app.panels["anna"].stats.day["aircraft"] and app.issues.report()["counts"]["exception"] == 1
+            broken.add("anna")
+            await app.poll_once(t + 20)
+            assert app.last_model_ok == t and app.panels["anna"].last_ok == t
         finally:
             await app.session.close()
 
@@ -758,7 +795,7 @@ def test_a_resting_panel_is_dark_and_outside_the_fetch(tmp_path):
     nichts ab und sieht in einer Minute wieder nach."""
     panel_rows(tmp_path, anna={**ANNA, "QUIET_HOURS": "00:00-00:00"})
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 24 * 60),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     calls = []
 
     async def fetch(lat, lon, radius_km):
@@ -787,7 +824,7 @@ def test_a_panel_too_far_from_the_airport_stays_dark_and_widens_nothing(tmp_path
     schwarz, /issues und Log sagen warum; der Abruf ist der von home allein."""
     panel_rows(tmp_path, far={"HOME_LAT": "48.35", "HOME_LON": "11.79"})
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     calls = []
 
     async def fetch(lat, lon, radius_km):
@@ -845,7 +882,7 @@ def test_two_regions_mean_two_fetches_and_their_own_airfield(tmp_path):
     shutil.copy(os.path.join(DATA, "airports.json"), tmp_path)
     panel_rows(tmp_path, sued=SUED)
     cfg = make_cfg(data_dir=str(tmp_path), metar=True, iss=False, logo_fetch=False, quiet_hours=(0, 0),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     calls = []
     fail = set()
 
@@ -896,7 +933,7 @@ def test_adsbfi_steps_in_first_and_opensky_serves_every_region(tmp_path):
     shutil.copy(os.path.join(DATA, "airports.json"), tmp_path)
     panel_rows(tmp_path, sued=SUED)
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 0),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     fi, sky = [], []
 
     async def limited(*a):
@@ -939,7 +976,7 @@ def test_without_an_airport_quiet_means_nothing_in_the_sky(tmp_path):
     panel_rows(tmp_path, wald={"AIRPORT": "-", "HOME_LAT": "48.00", "HOME_LON": "9.90", "RADIUS_KM": "40",
                                "QUIET_HOURS": "00:00-00:00"})                         # home ruht, wald ruft ab
     cfg = make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False, quiet_hours=(0, 24 * 60),
-                   route_adsbim=False, track_origin=False)
+                   route_files=False, track_origin=False)
     sky = [state(icao="o1", cs="UAE45", lat=48.1, lon=9.9, alt=3000)]
     batches = [sky, [], []]
 
@@ -977,6 +1014,24 @@ def test_trackers_exist_only_for_enabled_satellite_cards(tmp_path):
             assert set(app.lan.sats) == {"iss", "tiangong", "starlink", "bright"} and app.lan.iss is app.lan.sats["iss"]
             assert set(app.panels["anna"].sats) == {"iss", "starlink", "bright"}
             assert app.health()["sats"]["passes_24h"] == {"iss": 0, "tiangong": 0, "starlink": 0, "bright": 0}
+        finally:
+            await app.session.close()
+
+    asyncio.run(run())
+
+
+def test_a_missing_operator_name_is_asked_for_again(tmp_path):
+    """adsbdb macht Pause, als ein unbekannter Betreiber zum ersten Mal vorbeikommt: Der Name kommt später."""
+    async def run():
+        app = App(make_cfg(data_dir=str(tmp_path), metar=False, iss=False, logo_fetch=False), env={})
+        try:
+            app.adsb = FakeAdsb()
+            s, t = state(cs="XQZ12"), time.time()
+            await app._observe(app.lan, [s], t)
+            assert app.lan.stats.dex["XQZ"]["name"] == "XQZ"
+            app.adsb.airlines["XQZ"] = "Aerowest"
+            await app._observe(app.lan, [s], t + 20)
+            assert app.lan.stats.dex["XQZ"]["name"] == "Aerowest" and app.lan.stats.unnamed([s]) == []
         finally:
             await app.session.close()
 

@@ -18,7 +18,7 @@ nächsten Flug, in der Reihenfolge der Himmelspunkte: Landende in Landefolge zue
 Sind mindestens zwei im Sichtfeld, zeigen die Punkte, welcher gerade dran ist."""
 
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from PIL import Image
@@ -145,16 +145,20 @@ class Renderer:
             self.showing = {"flight": model.flights[0].icao24}
             return img
         fl, page = self._pick(model, now)
-        self.draw_flight(img, model, fl, page, f)
+        self.draw_flight(img, model, fl, page, f, now - model.generated_at)
         self.showing = {"flight": fl.icao24}
         return img
 
     def _shows_card(self, cid: str | None) -> None:
         self.showing = {"card": cid} if cid else {}
 
-    def draw_flight(self, img: Image.Image, model: DisplayModel, fl: Flight, page: int, f: float) -> None:
-        """Ein Flug in Layout C oder A; B zeigt einzelne Flüge wie C."""
+    def draw_flight(self, img: Image.Image, model: DisplayModel, fl: Flight, page: int, f: float,
+                    age_s: float = 0) -> None:
+        """Ein Flug in Layout C oder A; B zeigt einzelne Flüge wie C. age_s: Alter der Daten; die Landezeit zählt damit
+        zwischen zwei Abrufen weiter, wie auf den Leerlauf-Karten."""
         dots = self._sky_dots(model, fl)
+        if fl.land_eta_s is not None:
+            fl = replace(fl, land_eta_s=max(0, round(fl.land_eta_s - max(0.0, age_s))))
         if self.cfg.layout == "A":
             self._layout_a(img, fl, page, f, dots)
         else:

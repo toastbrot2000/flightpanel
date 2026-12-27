@@ -29,7 +29,6 @@ from aiohttp import web
 
 from . import USER_AGENT
 from .adsbdb import AdsbDb
-from .adsbim import AdsbIm
 from .adsblol import AdsbFi, AdsbLol, Paused
 from .airfield import Airfield
 from .airlines import short_airline
@@ -39,14 +38,16 @@ from .cache import Cache
 from .config import Config, panel_settings_from_env, too_far
 from .data import load_airlines, load_airports, load_rare
 from .db import COPY, Aside, Db, db_path
+from .emergency import Squawks
 from .issues import Issues, error_text
 from .logos import LogoStore, make_logo_store
 from .metar import MetarSource
 from .mock import mock_model
-from .model import State
+from .model import DisplayModel, State
 from .opensky import OpenSky
 from .origins import Origins
 from .panel import Panel, active_seconds, fetch_circle, fw_channel, regions, union_bbox
+from .routes import RouteFiles
 from .stats import Stats
 from .storage import read_json
 from .web import make_public_app, make_web_app
@@ -180,11 +181,12 @@ class App:
         self.names = load_airlines(data)
 
         # Quellen, für alle Panels gemeinsam
-        self.adsblol = AdsbLol(self.session)
+        self.adsblol = AdsbLol(self.session, cfg.adsblol_key)
         self.adsbfi = AdsbFi(self.session)
         self.opensky = OpenSky(self.session, cfg.opensky_client_id, cfg.opensky_client_secret)
         self.adsb = AdsbDb(self.session, cfg.adsbdb_base, self.cache, self.issues)
-        self.adsbim = AdsbIm(self.session, self.cache, self.issues) if cfg.route_adsbim else None
+        self.route_files = (RouteFiles(self.session, self.cache, load_airports(data), self.issues)
+                            if cfg.route_files else None)
         self.origins = (Origins(self.session, self.cache, load_airports(data), self.issues,
                                 auth=None if self.opensky.anonymous else self.opensky.auth_headers)
                         if cfg.track_origin else None)
@@ -200,6 +202,7 @@ class App:
         # Zustand
         self.started = time.time()
         self.active_source = cfg.source         # woher der letzte Abruf kam
+        self.squawks = Squawks()                # Notfälle erst glauben, wenn zwei Abrufe sie melden
         self.community_failing = False
         self.opensky_last_try: dict[str, float] = {}     # je Region (Config.region_key)
         self.last_model_ok = 0.0                # letzter gelungener Abruf, für alle Panels
@@ -427,8 +430,8 @@ class App:
     async def _poll(self, t0: float, active: list[Panel] | None = None) -> None:
         """Die Panels, die gerade nicht ruhen (ohne Angabe: alle solchen), je Region (panel.regions) ein Abruf,
         nacheinander: Flugzeuge holen, je Panel das Modell bauen, je Flughafen einmal nachführen, je Panel die
-        Statistik. Fällt der Abruf einer Region aus, altern nur ihre Panels (_age_models); nur wenn keine Region
-        gelang, gilt der Durchgang als gescheitert (poll_once)."""
+        Statistik. Fällt der Abruf einer Region aus oder scheitert das Modell eines Panels, altern nur diese Panels
+        (_age_models); nur wenn kein einziges gelang, gilt der Durchgang als gescheitert (poll_once)."""
         if active is None:
             active = [p for p in self.panels.values() if p.active(t0)]
         if not active:
@@ -453,29 +456,42 @@ class App:
                     self._note_poll_error(e)
                     self._age_models(group, t0)
                     continue
-                ok += 1
+                states = self.squawks.confirmed(states, t0, self.refresh_period())
                 self.counters["fetches"] += 1
                 noted: set[str] = set()         # jede Auffälligkeit einmal je Abruf, nicht je Panel
+                built: list[Panel] = []
                 for p in group:
-                    af = p.airfield
-                    p.model = await build_model(p.cfg, states, self.adsb, self.names,
-                                                horizon_s=self.refresh_period(),
-                                                prev_course=af.landing_course if af else None, issues=self.issues,
-                                                adsbim=self.adsbim, origins=self.origins, source=self.active_source,
-                                                recent=af.recent if af else None, rare=self.rare, noted=noted)
+                    try:
+                        p.model = await self._model(p, states, noted)
+                    except Exception as e:      # kostet nur dieses Panel den Abruf, nicht die übrigen
+                        failed.append(e)
+                        self._note_poll_error(e)
+                        self._age_models([p], t0)
+                        continue
                     p.last_ok = t0
-                self._observe_airfields(group, t0)
+                    built.append(p)
+                if not built:
+                    continue
+                ok += 1
+                self._observe_airfields(built, t0)
                 self.counters[self.active_source] += 1
-                for p in group:
+                for p in built:
                     await self._observe(p, states, t0)
                 log.info("%s: %d empfangen. %s. Nächster Abruf in %d s", self.active_source, len(states),
-                         "; ".join(_seen(p) for p in group), self.poll_interval())
+                         "; ".join(_seen(p) for p in built), self.poll_interval())
             if failed and not ok:
                 raise failed[0]
         for p in active:
             for f in p.model.flights:
                 if f.kind == "airline":
                     self.logos.ensure(f.airline_iata, f.airline_icao)   # holt fehlende Logos im Hintergrund
+
+    async def _model(self, p: Panel, states: list[State], noted: set[str]) -> DisplayModel:
+        af = p.airfield
+        return await build_model(p.cfg, states, self.adsb, self.names, horizon_s=self.refresh_period(),
+                                 prev_course=af.landing_course if af else None, issues=self.issues,
+                                 route_files=self.route_files, origins=self.origins, source=self.active_source,
+                                 recent=af.recent if af else None, rare=self.rare, noted=noted)
 
     def _observe_airfields(self, panels: list[Panel], t0: float) -> None:
         """Je Flughafen einmal nachführen (Landefolge, Abflüge, Landerichtung: in allen seinen Panels gleich) und
@@ -515,7 +531,8 @@ class App:
         Abruf nicht kosten."""
         try:
             mine = [s for s in states if p.covers(s)]
-            for code in p.stats.observe(mine, p.model, t0):
+            new = p.stats.observe(mine, p.model, t0)
+            for code in dict.fromkeys(new + p.stats.unnamed(mine)):
                 if code in self.names:
                     self.logos.ensure(self.names[code]["iata"], code)
                 else:
@@ -723,7 +740,7 @@ class App:
                 "last_error": self.opensky.last_error,
             },
             "adsbdb_last_error": self.adsb.last_error,
-            "adsbim_last_error": self.adsbim.last_error if self.adsbim else None,
+            "routes_last_error": self.route_files.last_error if self.route_files else None,
             "track_last_error": self.origins.last_error if self.origins else None,
             "cache_entries": len(self.cache),
             "issues": self.issues.report()["counts"],

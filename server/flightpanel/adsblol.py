@@ -6,8 +6,13 @@ adsb.lol erlaubt seit Dezember 2026 nur noch 500 Abrufe am Tag und Adresse (Head
 Danach übernimmt adsb.fi (main.fetch_states): private, nicht kommerzielle Nutzung mit Quellenangabe, höchstens ein
 Abruf pro Sekunde (github.com/adsbfi/opendata).
 
+Mit eigenem Schlüssel (ADSBLOL_KEY, Header x-api-key) sind es mehr: 7200 am Tag für Stationen, die selbst Daten an
+adsb.lol liefern, 1000 auf Antrag (adsb.lol/docs, Dezember 2026). adsb.fi bekommt den Schlüssel nie zu sehen. Die Idee
+mit dem optionalen Schlüssel stammt aus FlightTracker (github.com/ColinWaddell/its-a-plane-python).
+
 Rate-Limit pro IP: Bei zu vielen Abrufen kommt HTTP 429 (vorher bis zu einige
-Sekunden verzögert). Dann Pause, 60 s, bei Wiederholung doppelt, bis 10 min.
+Sekunden verzögert). Dann Pause, 60 s, bei Wiederholung doppelt, bis 10 min; nennt die Antwort eine
+längere Wartezeit (Retry-After), gilt die, höchstens eine Stunde.
 
 Hinter api.adsb.lol stehen mehrere Server (DNS mit kurzer TTL, wechselnde
 Reihenfolge). Im Oktober 2026 brauchte einer davon 5 bis 17 s oder antwortete mit
@@ -27,8 +32,12 @@ from .model import State
 
 log = logging.getLogger("adsblol")
 
+# Bit 1 in dbFlags: militärisch laut Datenbank (readsb, README-json.md). Auf die Idee gebracht haben uns esp32flight
+# (github.com/theqkash/esp32flight) und flightwall-mini (github.com/pbarcio/flightwall-mini).
+MILITARY = 1
 MAX_POS_AGE_S = 30      # ältere Positionen verwerfen
 BACKOFF_MIN, BACKOFF_MAX = 60, 600
+RETRY_AFTER_MAX = 3600  # länger warten wir nicht, falls sich nur einer der Server verzählt hat
 ATTEMPT_TIMEOUTS_S = (5, 8)     # erster Versuch, zweiter an einen anderen Server
 RETRY_ON = (TimeoutError, aiohttp.ClientConnectionError)   # 429 nie: das ist die Bremse
 
@@ -40,6 +49,12 @@ FT, KT, FPM = 0.3048, 0.514444, 0.00508
 
 def _num(v) -> float | None:
     return float(v) if isinstance(v, (int, float)) else None
+
+
+def retry_after(value: str | None) -> int:
+    """Retry-After in Sekunden, höchstens RETRY_AFTER_MAX; 0 ohne Angabe oder als Datum (schickt adsb.lol nicht)."""
+    value = (value or "").strip()
+    return min(RETRY_AFTER_MAX, int(value)) if value.isascii() and value.isdigit() else 0
 
 
 def parse(ac: dict) -> State | None:
@@ -69,6 +84,7 @@ def parse(ac: dict) -> State | None:
         category=str(ac.get("category") or "").upper(),
         squawk=str(ac.get("squawk") or ""),
         registration=str(ac.get("r") or "").strip().upper(),
+        military=isinstance(ac.get("dbFlags"), int) and bool(ac["dbFlags"] & MILITARY),
     )
 
 
@@ -77,8 +93,9 @@ class AdsbLol:
     URL = "https://api.adsb.lol/v2/point/{lat:.4f}/{lon:.4f}/{nm}"
     MIN_GAP_S = 0.0         # Mindestabstand zweier Abrufe
 
-    def __init__(self, session: aiohttp.ClientSession):
+    def __init__(self, session: aiohttp.ClientSession, key: str = ""):
         self.session = session
+        self.headers = {"x-api-key": key} if key else {}
         self.last_ok: float = 0
         self.last_error: str | None = None
         self.backoff_until: float = 0
@@ -102,22 +119,29 @@ class AdsbLol:
                 if attempt == len(ATTEMPT_TIMEOUTS_S) or not isinstance(e, RETRY_ON):
                     raise
                 log.info("%s: %s, zweiter Versuch", self.NAME, self.last_error)
+        if not isinstance(j, dict):                 # 200 ohne Inhalt: kein Erfolg
+            self.last_error = "leere Antwort"
+            raise RuntimeError(self.last_error)
+        states = [s for s in (parse(ac) for ac in j.get("ac") or []) if s is not None]
         self.last_ok = time.time()
         self.last_error = None
         self._backoff = 0
-        return [s for s in (parse(ac) for ac in j.get("ac") or []) if s is not None]
+        return states
 
     async def _get(self, url: str, limit: float) -> dict:
         wait = self._last_get + self.MIN_GAP_S - time.monotonic()
         if wait > 0:
             await asyncio.sleep(wait)
         self._last_get = time.monotonic()
-        async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=limit)) as r:
+        # mit Schlüssel keiner Umleitung folgen: aiohttp schickte ihn auch an einen fremden Server
+        extra = {"headers": self.headers, "allow_redirects": False} if self.headers else {}
+        async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=limit), **extra) as r:
             if r.status == 429:
                 self._backoff = min(BACKOFF_MAX, max(BACKOFF_MIN, self._backoff * 2))
-                self.backoff_until = time.time() + self._backoff
-                raise RuntimeError(f"HTTP 429, Pause {self._backoff} s")
-            if r.status >= 400:
+                pause = max(self._backoff, retry_after(r.headers.get("Retry-After")))
+                self.backoff_until = time.time() + pause
+                raise RuntimeError(f"HTTP 429, Pause {pause} s")
+            if r.status >= 300:
                 raise RuntimeError(f"HTTP {r.status}")
             return await r.json(content_type=None)
 

@@ -29,7 +29,7 @@ All screens with images and the rules for when each appears: [docs/screens.md](d
 
 ```
 adsb.lol, adsb.fi, OpenSky ────┐
-adsb.im, adsbdb (routes) ──────┤
+VRS lists, adsbdb (routes) ────┤
 OpenSky track (origin) ────────┼─> server (Python, Docker) ──HTTP /panel/frame──> ESP32 ──HUB75──> 2 panels
 METAR, CelesTrak (ISS) ────────┤   fetches every 20 s,          12 KB every 2 s         DMA refresh
 logo CDNs ─────────────────────┘   renders a frame per request
@@ -103,7 +103,8 @@ Related open-source projects:
 - [adsb.lol](https://adsb.lol): aircraft positions, types and categories (data under ODbL)
 - [adsb.fi](https://adsb.fi): the same when adsb.lol's daily limit (500 requests per address) is reached; personal, non-commercial use only
 - [OpenSky Network](https://opensky-network.org): second fallback positions and flight tracks for origin airports
-- [adsb.im](https://adsb.im) and [adsbdb](https://www.adsbdb.com): routes and operator names
+- [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data) (public domain, CC0): routes
+- [adsbdb](https://www.adsbdb.com): routes missing there and operator names
 - [Aviation Weather Center](https://aviationweather.gov) (NOAA), with NOAA's METAR files as fallback: weather
 - [CelesTrak](https://celestrak.org), with [tle.ivanstanojevic.me](https://tle.ivanstanojevic.me) as fallback: ISS orbital elements
 - [OurAirports](https://ourairports.com): airport data in `data/airports.json` (public domain)

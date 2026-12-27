@@ -471,6 +471,41 @@ def test_high_visit_is_as_urgent_as_a_rare_type(tmp_path):
     assert album.rare_cond(ctx(t + 200, stats=st)).urgent is False
 
 
+def test_landing_time_counts_down_between_fetches():
+    r, t = _renderer(make_cfg(info_pages=("eta",))), ts(2026, 10, 10, 15, 0)
+
+    def shot(eta, age):
+        plane = replace(fl(), status="ARR", land_eta_s=eta)
+        return r.render(DisplayModel(source="test", flights=[plane], generated_at=t), t + age).tobytes()
+
+    assert shot(420, 120) == shot(300, 0) != shot(420, 0)
+    assert shot(420, 400) == shot(420, 900) == shot(0, 0)       # "landet gleich", auch über die Landung hinaus
+
+
+def test_bright_satellites_come_only_shortly_before_they_are_visible():
+    """Die Raketenstufen kündigten sich eine halbe Stunde vorher an; ISS und Ketten tun es weiter."""
+    t = ts(2026, 12, 27, 18, 0)
+
+    class One:
+        label = "Raketenrest"
+
+        def next_pass(self, now):
+            return Pass(t, t + 180, 60, t + 90, 100, 170, t) if now <= t + 180 else None
+
+        def usable(self, now):
+            return True
+
+        def state(self, now):
+            return 120, 50, 800, True
+
+    def card(cid, now):
+        return sky.sat_cond(cid, ctx(now, astro={cid: One()}))
+
+    assert card("bright", t - 301) is None and card("iss", t - 301) and card("iss", t - 1799)
+    soon, now = card("bright", t - 300), card("bright", t + 100)
+    assert not soon.data["now"] and soon.wake and now.data["now"] and card("bright", t + 181) is None
+
+
 def test_rare_flight_gets_a_gold_dot():
     cfg = make_cfg()
     plain, vip = fl(icao="a"), replace(fl(icao="b"), callsign="KRH01", rare=True, bearing=200)
