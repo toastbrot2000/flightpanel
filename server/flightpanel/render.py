@@ -23,6 +23,7 @@ from datetime import datetime
 
 from PIL import Image
 
+from . import planes
 from .aircraft import second_line, shown_elsewhere
 from .cards import CARDS, fun
 from .colors import CLOCK, GOLD, INFO, MUTED, NAME, dim
@@ -58,14 +59,17 @@ def alt_text(f: Flight) -> str:
 
 def info_pages(f: Flight, hide_callsign: bool = False, which: tuple[str, ...] = INFO_PAGES) -> list[str]:
     """Die Zeilen, die unten durchwechseln (max. ~15 Zeichen bei 94 px), in der
-    Reihenfolge von which (INFO_PAGES in .env): eta "landet in ~7 min", alt Höhe und
-    Tempo, dist Entfernung, Richtung und Kurs, callsign. Fehlende Daten lassen die
-    Seite weg; das Rufzeichen auch, wenn es schon oben steht (nichts doppelt)."""
+    Reihenfolge von which (INFO_PAGES in .env): eta "landet in ~7 min", type der
+    Flugzeugtyp in Worten, wenn planes.py ihn kennt, alt Höhe und Tempo, dist
+    Entfernung, Richtung und Kurs, callsign. Fehlende Daten lassen die Seite weg;
+    das Rufzeichen auch, wenn es schon oben steht (nichts doppelt)."""
     pages: list[str] = []
     for page in which:
         if page == "eta" and f.land_eta_s is not None:
             pages.append("landet gleich" if f.land_eta_s < 60
                          else f"landet in ~{max(1, round(f.land_eta_s / 60))} min")
+        elif page == "type" and planes.name(f.actype):
+            pages.append(planes.name(f.actype))
         elif page == "alt" and f.alt_ft is not None:
             vr = "↑" if (f.vrate_fpm or 0) > 300 else "↓" if (f.vrate_fpm or 0) < -300 else ""
             spd = f" {f.speed_kt}kt" if f.speed_kt is not None else ""
@@ -85,9 +89,10 @@ def type_icon(fl: Flight, side: int) -> Image.Image:
     return helicopter_logo(side) if fl.rotorcraft else small_plane_logo(side)
 
 
-def type_width(fl: Flight, line2: str, avail: int) -> int:
-    """Platz für den Typ rechts in Zeile 2, oder 0, wenn er nicht neben die Zeile passt."""
-    if not fl.actype:
+def type_width(fl: Flight, line2: str, avail: int, pages: tuple[str, ...]) -> int:
+    """Platz für den Typcode rechts in Zeile 2, oder 0, wenn er nicht neben die Zeile passt oder der Typ unten in
+    Worten kommt (nichts doppelt)."""
+    if not fl.actype or ("type" in pages and planes.name(fl.actype)):
         return 0
     tw = FONT_MID.text_width(fl.actype) + 6
     return tw if FONT_MID.text_width(line2) + tw <= avail else 0
@@ -272,7 +277,7 @@ class Renderer:
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; rechtsbündig der Typ
         route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
-        tw = type_width(fl, route, avail)
+        tw = type_width(fl, route, avail, self.cfg.info_pages)
         line(img, x0, ROW2, route, INFO, f, avail - tw)
         if tw:
             right(img, FONT_MID, ROW2, fl.actype, MUTED, f)
@@ -300,7 +305,7 @@ class Renderer:
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; Typ rechts
         route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
-        tw = type_width(fl, route, W)
+        tw = type_width(fl, route, W, self.cfg.info_pages)
         line(img, 0, ROW2, route, INFO, f, W - tw)
         if tw:
             right(img, FONT_MID, ROW2, fl.actype, MUTED, f)

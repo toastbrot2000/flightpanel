@@ -78,7 +78,7 @@ def parse_layout(s: str) -> str:
     return v
 
 
-INFO_PAGES = ("eta", "alt", "dist", "callsign")    # mögliche Infoseiten, siehe render.info_pages
+INFO_PAGES = ("eta", "type", "alt", "dist", "callsign")    # mögliche Infoseiten, siehe render.info_pages
 
 
 def _pages(s: str) -> tuple[str, ...]:
@@ -355,7 +355,7 @@ class Config:
                                panel=("Anzeige", "Sekunden je Flug mindestens; 0 = jede Infoseite einmal"),
                                ui=Ui("Zeit je Flug, mindestens", "Bei 0 zeigt das Panel jede Infoseite einmal.", "s"))
     info_pages: tuple[str, ...] = _env("INFO_PAGES", INFO_PAGES, _pages,
-                                       panel=("Anzeige", "Infoseiten der Reihe nach: eta, alt, dist, callsign"),
+                                       panel=("Anzeige", "Infoseiten der Reihe nach: eta, type, alt, dist, callsign"),
                                        ui=Ui("Infoseiten", "Was das Panel zu einem Flug nacheinander zeigt."))
     blink: bool = _env("BLINK", True, panel=("Anzeige", "0: nichts blinkt außer einem Notfall"),
                        ui=Ui("Blinken", "Ausgeschaltet blinkt nur noch ein Notfall."))

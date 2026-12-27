@@ -329,6 +329,19 @@ def test_flight_without_logo_keeps_the_layout(tmp_path):
     assert a.crop(logo_area).tobytes() != b.crop(logo_area).tobytes()
 
 
+def test_aircraft_type_in_words_replaces_the_code():
+    from flightpanel import planes
+    from flightpanel.draw import FONT_SMALL
+    from flightpanel.render import info_pages, type_width
+
+    assert not [n for n in planes.NAMES.values() if FONT_SMALL.text_width(n) > 128 - LOGO_COL - 2]     # nie gekürzt
+    neo, odd = replace(fl(), actype="A20N"), replace(fl(), actype="ZZZZ")
+    assert info_pages(neo, which=("type",)) == ["Airbus A320neo"] and info_pages(odd, which=("type",)) == [""]
+    assert type_width(neo, "MUC→BER", 94, ("type", "alt")) == 0         # nichts doppelt
+    assert type_width(neo, "MUC→BER", 94, ("alt",)) > 0                  # ruhiger Modus: der Code bleibt
+    assert type_width(odd, "MUC→BER", 94, ("type",)) > 0                 # unbekannt: auch
+
+
 def test_private_planes_keep_layout_c_with_a_type_icon():
     """Privatflieger stehen in der Rotation wie Airlines, im selben Layout: Statt des
     Logos ein Symbol, Hubschrauber oder Kleinflugzeug. Text und Himmelspunkte bleiben,

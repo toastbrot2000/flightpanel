@@ -105,7 +105,7 @@ def test_calm_mode_sets_defaults_explicit_values_win():
     assert (own.page_seconds, own.blink, own.info_pages, own.idle_seconds) == (6, True, ("alt", "eta"), 30)
     normal = cfg()
     assert (normal.page_seconds, normal.flight_seconds, normal.blink) == (4, 0, True)
-    assert normal.info_pages == ("eta", "alt", "dist", "callsign")
+    assert normal.info_pages == ("eta", "type", "alt", "dist", "callsign")
     with pytest.raises(ValueError, match="INFO_PAGES"):
         cfg(INFO_PAGES="eta,wetter")
 
@@ -184,7 +184,8 @@ def test_panel_fields_carry_group_text_and_a_default_to_type_in():
     assert "POLL_INTERVAL" not in by_env and "WIDTH" not in by_env
     assert all(len(f.metadata["panel"]) == 2 and f.metadata["panel"][1] for f in panel_fields())
     assert default_text(by_env["QUIET_HOURS"]) == "00:00-06:30" and default_text(by_env["BLINK"]) == "1"
-    assert default_text(by_env["INFO_PAGES"]) == "eta,alt,dist,callsign" and default_text(by_env["HOME_LAT"]) == "52.52"
+    assert default_text(by_env["INFO_PAGES"]) == "eta,type,alt,dist,callsign"
+    assert default_text(by_env["HOME_LAT"]) == "52.52"
     assert is_panel_key("CARD_PIGEON") and not is_panel_key("CARD_") and not is_panel_key("TZ")
 
 

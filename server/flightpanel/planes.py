@@ -1,0 +1,71 @@
+"""Flugzeugtypen in Worten: ICAO-Code -> Name, "A20N" -> "Airbus A320neo". Fehlt ein Typ, bleibt es beim Code.
+
+Die Tabelle stammt aus flightwall-mini von pbarcio (https://github.com/pbarcio/flightwall-mini, app/planes.py), hier
+um in Europa häufige Typen ergänzt und eingedeutscht.
+Copyright (c) 2026 pbarcio, MIT-Lizenz; der Text steht in LICENSE."""
+
+NAMES = {
+    "A10": "A-10 Warthog", "A109": "AW109", "A124": "Antonow An-124", "A139": "AW139", "A169": "AW169",
+    "A189": "AW189", "A19N": "Airbus A319neo", "A20N": "Airbus A320neo", "A21N": "Airbus A321neo",
+    "A306": "Airbus A300", "A30B": "Airbus A300", "A310": "Airbus A310", "A318": "Airbus A318", "A319": "Airbus A319",
+    "A320": "Airbus A320", "A321": "Airbus A321", "A332": "Airbus A330-200", "A333": "Airbus A330-300",
+    "A337": "Airbus Beluga XL", "A338": "Airbus A330-800", "A339": "Airbus A330-900", "A342": "Airbus A340-200",
+    "A343": "Airbus A340-300", "A345": "Airbus A340-500", "A346": "Airbus A340-600", "A359": "Airbus A350-900",
+    "A35K": "Airbus A350-1000", "A388": "Airbus A380", "A3ST": "Airbus Beluga", "A400": "Airbus A400M",
+    "AN12": "Antonow An-12", "AN26": "Antonow An-26", "AQUI": "Aquila A210", "AS32": "Super Puma",
+    "AS50": "Airbus H125", "AT43": "ATR 42", "AT45": "ATR 42", "AT46": "ATR 42", "AT72": "ATR 72", "AT73": "ATR 72",
+    "AT75": "ATR 72", "AT76": "ATR 72", "B06": "Bell JetRanger", "B1": "B-1 Lancer", "B105": "Bo 105",
+    "B17": "B-17 Fortress", "B2": "B-2 Spirit", "B25": "B-25 Mitchell", "B350": "King Air 350",
+    "B37M": "Boeing 737 MAX 7", "B38M": "Boeing 737 MAX 8", "B39M": "Boeing 737 MAX 9", "B3XM": "Boeing 737MAX10",
+    "B407": "Bell 407", "B429": "Bell 429", "B462": "BAe 146-200", "B463": "BAe 146-300", "B52": "B-52 Bomber",
+    "B712": "Boeing 717", "B733": "Boeing 737-300", "B734": "Boeing 737-400", "B735": "Boeing 737-500",
+    "B736": "Boeing 737-600", "B737": "Boeing 737-700", "B738": "Boeing 737-800", "B739": "Boeing 737-900",
+    "B742": "Boeing 747-200", "B744": "Boeing 747-400", "B748": "Boeing 747-8", "B74S": "Boeing 747SP",
+    "B752": "Boeing 757-200", "B753": "Boeing 757-300", "B762": "Boeing 767-200", "B763": "Boeing 767-300",
+    "B764": "Boeing 767-400", "B772": "Boeing 777-200", "B773": "Boeing 777-300", "B779": "Boeing 777-9",
+    "B77L": "Boeing 777-200LR", "B77W": "Boeing 777-300ER", "B788": "Boeing 787-8", "B789": "Boeing 787-9",
+    "B78X": "Boeing 787-10", "BALL": "Ballon", "BCS1": "Airbus A220-100", "BCS3": "Airbus A220-300",
+    "BE10": "King Air 100", "BE20": "King Air 200", "BE33": "Beech Bonanza", "BE35": "Beech Bonanza",
+    "BE36": "Beech Bonanza", "BE40": "Beechjet 400", "BE58": "Beech Baron", "BE9L": "King Air 90", "BK17": "BK 117",
+    "BLCF": "Dreamlifter", "C130": "C-130 Hercules", "C150": "Cessna 150", "C152": "Cessna 152",
+    "C17": "C-17 Globemaster", "C172": "Cessna 172", "C180": "Cessna 180", "C182": "Cessna 182", "C185": "Cessna 185",
+    "C206": "Cessna 206", "C208": "Cessna Caravan", "C210": "Cessna 210", "C25A": "Citation CJ2",
+    "C25B": "Citation CJ3", "C25C": "Citation CJ4", "C295": "Airbus C295", "C30J": "C-130J Hercules",
+    "C402": "Cessna 402", "C510": "Citation Mustang", "C525": "Citation CJ1", "C550": "Citation II",
+    "C560": "Citation V", "C56X": "Citation Excel", "C5M": "C-5 Galaxy", "C680": "Citation Sovereign",
+    "C68A": "Citation Latitude", "C700": "Citation Longitude", "C750": "Citation X", "C82R": "Cessna 182",
+    "CL30": "Challenger 300", "CL35": "Challenger 350", "CL60": "Challenger 600", "CN35": "CASA CN-235",
+    "CONC": "Concorde", "CRJ2": "CRJ-200", "CRJ7": "CRJ-700", "CRJ9": "CRJ-900", "CRJX": "CRJ-1000",
+    "D328": "Dornier 328", "DA40": "Diamond DA40", "DA42": "Diamond DA42", "DA62": "Diamond DA62",
+    "DC3": "Douglas DC-3", "DH8A": "Dash 8-100", "DH8B": "Dash 8-200", "DH8C": "Dash 8-300", "DH8D": "Dash 8-400",
+    "DR40": "Robin DR 400", "DV20": "Diamond Katana", "E121": "Embraer 121", "E135": "Embraer 135",
+    "E145": "Embraer 145", "E170": "Embraer 170", "E190": "Embraer 190", "E195": "Embraer 195",
+    "E290": "Embraer E190-E2", "E295": "Embraer E195-E2", "E3TF": "E-3 Sentry", "E45X": "Embraer 145XR",
+    "E50P": "Phenom 100", "E545": "Praetor 500", "E550": "Praetor 600", "E55P": "Phenom 300", "E6": "E-6 Mercury",
+    "E75L": "Embraer 175", "E75S": "Embraer 175", "EC20": "Airbus H120", "EC30": "Airbus H130", "EC35": "Airbus H135",
+    "EC45": "Airbus H145", "EC55": "Airbus H155", "EC75": "Airbus H175", "EUFI": "Eurofighter", "F100": "Fokker 100",
+    "F15": "F-15 Eagle", "F16": "F-16 Falcon", "F18S": "F-18 Super Hornet", "F22": "F-22 Raptor",
+    "F2TH": "Falcon 2000", "F35": "F-35 Lightning", "F70": "Fokker 70", "F900": "Falcon 900", "FA7X": "Falcon 7X",
+    "FA8X": "Falcon 8X", "G115": "Grob G115", "G280": "Gulfstream G280", "GA5C": "Gulfstream G500",
+    "GA6C": "Gulfstream G600", "GA7C": "Gulfstream G700", "GA8C": "Gulfstream G800", "GL5T": "Global 5000",
+    "GL7T": "Global 7500", "GLEX": "Global Express", "GLF4": "Gulfstream IV", "GLF5": "Gulfstream V",
+    "GLF6": "Gulfstream G650", "GLID": "Segelflugzeug", "H25B": "Hawker 800", "H47": "Chinook", "H60": "Black Hawk",
+    "H64": "Apache", "HDJT": "HondaJet", "IL76": "Iljuschin Il-76", "J3": "Piper Cub", "J328": "Dornier 328JET",
+    "JU52": "Ju 52", "K35E": "KC-135 Tanker", "K35R": "KC-135 Tanker", "KC46": "KC-46 Pegasus", "LJ35": "Learjet 35",
+    "LJ45": "Learjet 45", "LJ60": "Learjet 60", "LJ75": "Learjet 75", "M20P": "Mooney M20", "M20T": "Mooney M20",
+    "MD11": "McDonnell MD-11", "MD82": "MD-82", "MD83": "MD-83", "MD88": "MD-88", "NH90": "NH90",
+    "P212": "Tecnam P2012", "P28A": "Piper Cherokee", "P28R": "Piper Arrow", "P3": "P-3 Orion",
+    "P32R": "Piper Saratoga", "P51": "P-51 Mustang", "P8": "P-8 Poseidon", "PA18": "Piper Super Cub",
+    "PA32": "Piper Cherokee Six", "PA34": "Piper Seneca", "PA44": "Piper Seminole", "PA46": "Piper Malibu",
+    "PC12": "Pilatus PC-12", "PC24": "Pilatus PC-24", "PC9": "Pilatus PC-9", "R22": "Robinson R22",
+    "R44": "Robinson R44", "R66": "Robinson R66", "RJ1H": "Avro RJ100", "RJ85": "Avro RJ85", "S22T": "Cirrus SR22T",
+    "S76": "Sikorsky S-76", "SB20": "Saab 2000", "SF34": "Saab 340", "SF50": "Cirrus Vision Jet",
+    "SHIP": "Luftschiff", "SR20": "Cirrus SR20", "SR22": "Cirrus SR22", "SU95": "Superjet 100", "T38": "T-38 Talon",
+    "TBM7": "TBM 700", "TBM8": "TBM 850", "TBM9": "TBM 900", "TEX2": "T-6 Texan II", "TIGR": "Tiger",
+    "TOR": "Tornado", "U2": "U-2 Dragon Lady", "V22": "V-22 Osprey",
+}
+
+
+def name(code: str) -> str:
+    """Der Name eines Typs, "" wenn die Tabelle ihn nicht kennt."""
+    return NAMES.get(code or "", "")

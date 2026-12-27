@@ -80,6 +80,7 @@ server/flightpanel/
   airfield.py    what happens at the airport, shared by all panels
   stats.py       daily statistics, collection album, rare aircraft, lulls
   panel.py       one panel (settings, model, renderer, statistics) and the shared fetch radius
+  planes.py      aircraft types in words
   mock.py        fictional flights for MOCK=1
 
   render.py      flight layouts, sky dots, frame bytes and PNG
