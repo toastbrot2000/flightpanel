@@ -24,7 +24,7 @@ from PIL import Image, ImageDraw
 
 from flightpanel.cards import CARDS
 from flightpanel.config import Config
-from flightpanel.data import load_airlines
+from flightpanel.data import load_airlines, load_cities
 from flightpanel.idle import IdleScreen
 from flightpanel.logos import LogoStore
 from flightpanel.model import ARR, DEP, OVF, DisplayModel, Flight
@@ -81,7 +81,7 @@ demo_logo(LOGOS)
 def renderer(cfg: Config) -> Renderer:
     logos = LogoStore(LOGOS, cfg.logo_size, fetch=False)
     idle = IdleScreen(cfg, CARDS, logos=logos, names=load_airlines(cfg.data_dir))
-    return Renderer(cfg, logos, idle=idle)
+    return Renderer(cfg, logos, idle=idle, cities=load_cities())
 
 
 def flight_image(r: Renderer, flights: list[Flight], shown: Flight, page: int) -> Image.Image:

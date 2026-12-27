@@ -359,6 +359,32 @@ def test_private_planes_keep_layout_c_with_a_type_icon():
 
 
 # ------------------------------------------------------------ ruhiger Modus --
+def test_route_with_city_names():
+    from flightpanel.data import load_cities
+
+    cities = load_cities()
+    assert (cities["MUC"], cities["MXP"], cities["BSL"], cities["CFU"]) == ("München", "Mailand", "Basel", "Korfu")
+    r = _renderer(make_cfg())
+    r.cities = cities
+
+    def second(origin, dest, avail=94, **kw):
+        return r._second_line(replace(fl(), origin=origin, dest=dest, **kw), avail)
+
+    assert second("MXP", "BER") == "Mailand→BER" and second("BER", "MXP") == "BER→Mailand"
+    assert second("LHR", "WAW") == "London→Warschau"
+    assert second("MXP", "") == "Mailand→?"                           # ehrliches Fragezeichen
+    assert second("LHR", "LGW") == "LHR→LGW"                          # zweimal London sagt nichts
+    assert second("ZZZ", "BER") == "ZZZ→BER"                          # Stadt unbekannt
+    assert second("LPA", "TFS") == "LPA→TFS"                          # zu lang: nie gekürzt, dann Codes
+    assert second("", "", status="ARR", label="") == "?→BER"
+    calm = {"info_pages": ("eta", "alt")}                             # der Typ steht nur in Zeile 2: er bleibt
+    r.cfg = make_cfg(**calm)
+    assert second("MUC", "BER", actype="A20N") == "MUC→BER" and second("MUC", "BER", actype="") == "München→BER"
+    assert second("ROM", "BER", actype="A320") == "ROM→BER" and second("FCO", "BER", actype="AN2") == "Rom→BER"
+    r.cfg = make_cfg(city_names=False)
+    assert second("MXP", "BER") == "MXP→BER"
+
+
 def test_calm_info_pages_and_rotation():
     from flightpanel.render import info_pages
 

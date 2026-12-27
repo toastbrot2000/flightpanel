@@ -37,7 +37,7 @@ from .astro import STARLINK_URL, VISUAL_URL, Catalog
 from .build import build_model
 from .cache import Cache
 from .config import Config, panel_settings_from_env, too_far
-from .data import load_airlines, load_airports, load_rare
+from .data import load_airlines, load_airports, load_cities, load_rare
 from .db import COPY, Aside, Db, db_path
 from .issues import Issues, error_text
 from .logos import LogoStore, make_logo_store
@@ -178,6 +178,7 @@ class App:
             self._note_aside(self.db.aside)
         self.cache = Cache(self.db)
         self.names = load_airlines(data)
+        self.cities = load_cities()
 
         # Quellen, für alle Panels gemeinsam
         self.adsblol = AdsbLol(self.session)

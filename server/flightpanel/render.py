@@ -24,7 +24,7 @@ from datetime import datetime
 from PIL import Image
 
 from . import planes
-from .aircraft import second_line, shown_elsewhere
+from .aircraft import route_with_cities, second_line, shown_elsewhere
 from .cards import CARDS, fun
 from .colors import CLOCK, GOLD, INFO, MUTED, NAME, dim
 from .config import INFO_PAGES, Config
@@ -92,10 +92,15 @@ def type_icon(fl: Flight, side: int) -> Image.Image:
 def type_width(fl: Flight, line2: str, avail: int, pages: tuple[str, ...]) -> int:
     """Platz für den Typcode rechts in Zeile 2, oder 0, wenn er nicht neben die Zeile passt oder der Typ unten in
     Worten kommt (nichts doppelt)."""
+    tw = type_code_width(fl, pages)
+    return tw if FONT_MID.text_width(line2) + tw <= avail else 0
+
+
+def type_code_width(fl: Flight, pages: tuple[str, ...]) -> int:
+    """So breit wäre der Typcode samt Abstand; 0, wenn es keinen gibt oder unten der Name kommt."""
     if not fl.actype or ("type" in pages and planes.name(fl.actype)):
         return 0
-    tw = FONT_MID.text_width(fl.actype) + 6
-    return tw if FONT_MID.text_width(line2) + tw <= avail else 0
+    return FONT_MID.text_width(fl.actype) + 6
 
 
 @dataclass
@@ -109,8 +114,10 @@ class Rotation:
 
 class Renderer:
     def __init__(self, cfg: Config, logos: LogoStore, idle: IdleScreen | None = None,
-                 rotation: Rotation | None = None):
+                 rotation: Rotation | None = None, cities: dict[str, str] | None = None):
+        """cities: data.load_cities, für die Strecke mit Städten (CITY_NAMES)."""
         self.cfg = cfg
+        self.cities = cities or {}
         self.logos = logos
         self._grid_cache: dict[int, Image.Image] = {}
         self.idle = idle if idle is not None else IdleScreen(cfg, CARDS, logos=logos)
@@ -255,6 +262,17 @@ class Renderer:
         return len(dots) * DOT_PITCH - (DOT_PITCH - DOT) if dots else 0
 
     # ------------------------------------------------------------ Layouts --
+    def _second_line(self, fl: Flight, avail: int) -> str:
+        """Zeile 2: die Strecke mit Städten, wenn sie ungekürzt passt (auch neben dem Typcode), sonst mit Codes; ohne
+        Strecke, was der Flug ist (aircraft.second_line)."""
+        local = self.cfg.local_airport_iata
+        if self.cfg.city_names:
+            route = route_with_cities(fl.origin, fl.dest, local, self.cities)
+            code = type_code_width(fl, self.cfg.info_pages)     # der Typ soll neben der Strecke stehen bleiben
+            if route and (FONT_MID.text_width(route) + code if code else FONT_SMALL.text_width(route)) <= avail:
+                return route
+        return second_line(fl.origin, fl.dest, fl.status, fl.label, local)
+
     def _layout_c(self, img: Image.Image, fl: Flight, page: int, logo: Image.Image | None, f: float,
                   dots=()) -> None:
         """logo None: ein graues Symbol, Flugzeug bei Airlines, sonst Kleinflugzeug oder Hubschrauber."""
@@ -276,7 +294,7 @@ class Renderer:
         headline(img, x0, ROW1, f"{status_glyph(fl.status)} {name}", NAME, f, avail, lead=STATUS_COLORS[fl.status])
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; rechtsbündig der Typ
-        route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
+        route = self._second_line(fl, avail)
         tw = type_width(fl, route, avail, self.cfg.info_pages)
         line(img, x0, ROW2, route, INFO, f, avail - tw)
         if tw:
@@ -304,7 +322,7 @@ class Renderer:
             right(img, FONT_BIG, ROW1, cs, NAME, f)
 
         # Zeile 2: Route, sonst was der Flug ist, sonst ?→BER; Typ rechts
-        route = second_line(fl.origin, fl.dest, fl.status, fl.label, self.cfg.local_airport_iata)
+        route = self._second_line(fl, W)
         tw = type_width(fl, route, W, self.cfg.info_pages)
         line(img, 0, ROW2, route, INFO, f, W - tw)
         if tw:

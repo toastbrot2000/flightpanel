@@ -107,6 +107,7 @@ Related open-source projects:
 - [Aviation Weather Center](https://aviationweather.gov) (NOAA), with NOAA's METAR files as fallback: weather
 - [CelesTrak](https://celestrak.org), with [tle.ivanstanojevic.me](https://tle.ivanstanojevic.me) as fallback: ISS orbital elements
 - [OurAirports](https://ourairports.com): airport data in `data/airports.json` (public domain)
+- [Virtual Radar Server standing data](https://github.com/vradarserver/standing-data): city names in `server/flightpanel/cities.json` (public domain, CC0)
 - Kiwi.com, FlightAware and Google: airline logos, fetched at runtime for personal use and not part of this repository. Airline names and logos are trademarks of their owners; "Demo Air" in the rendered example images is made up; the photo shows a real flight.
 
 **Libraries and tools:**

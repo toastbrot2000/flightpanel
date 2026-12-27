@@ -357,6 +357,9 @@ class Config:
     info_pages: tuple[str, ...] = _env("INFO_PAGES", INFO_PAGES, _pages,
                                        panel=("Anzeige", "Infoseiten der Reihe nach: eta, type, alt, dist, callsign"),
                                        ui=Ui("Infoseiten", "Was das Panel zu einem Flug nacheinander zeigt."))
+    city_names: bool = _env("CITY_NAMES", True,
+                            panel=("Anzeige", "1: Städte statt Codes in der Strecke (Mailand→BER), wenn sie passen"),
+                            ui=Ui("Städte ausschreiben", "Mailand statt MXP, wenn der Platz reicht."))
     blink: bool = _env("BLINK", True, panel=("Anzeige", "0: nichts blinkt außer einem Notfall"),
                        ui=Ui("Blinken", "Ausgeschaltet blinkt nur noch ein Notfall."))
 

@@ -1,4 +1,4 @@
-"""Mitgelieferte Daten aus data/ (DATA_DIR):
+"""Mitgelieferte Daten aus data/ (DATA_DIR), dazu cities.json hier im Paket (load_cities):
 
   airlines.json  Betreiber: ICAO-Code -> Anzeigename, Logo-Code, Airline oder nicht
   airports.json  Flughäfen mit Linienverkehr: IATA, ICAO, Position (OurAirports)
@@ -48,6 +48,14 @@ def load_airports(data_dir: str) -> list[Airport]:
         except (IndexError, TypeError, ValueError):
             continue
     return out
+
+
+CITIES = os.path.join(os.path.dirname(__file__), "cities.json")
+
+
+def load_cities() -> dict[str, str]:
+    """IATA -> Stadt auf Deutsch, {"MXP": "Mailand"}, für Zeile 2 des Panels (tools/make_cities.py)."""
+    return {k: v for k, v in (read_json(CITIES) or {}).items() if not k.startswith("_")}
 
 
 GOV_LABELS = ("Militär", "Regierungsflug")      # Betreiber aus airlines.json, die als "Hoher Besuch" gelten
