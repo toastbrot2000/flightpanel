@@ -37,7 +37,7 @@ from .airport import (
 )
 from .config import Config
 from .data import rare_match
-from .geo import FPM_PER_MS, FT_PER_M, KT_PER_MS, haversine_km
+from .geo import FPM_PER_MS, FT_PER_M, KT_PER_MS, angle_diff, bearing_deg, haversine_km
 from .issues import Issues
 from .model import ARR, DEP, OVF, DisplayModel, Flight, State
 from .routes import leg_route
@@ -51,6 +51,11 @@ SHORTLIST = 8          # so viele Kandidaten werden per Route als Airline oder n
 EMERGENCY = {"7700": "NOTFALL", "7600": "FUNKAUSFALL", "7500": "ENTFÜHRUNG"}
 
 Candidate = tuple[State, Sighting, int]          # Flugzeug, Sichtung, Sichtbarkeit (view.visibility)
+
+
+def _towards_airport(cfg: Config, s: State) -> bool:
+    return (s.track_deg is not None
+            and angle_diff(s.track_deg, bearing_deg(s.lat, s.lon, cfg.airport_lat, cfg.airport_lon)) < 90)
 
 
 async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, dict],
@@ -331,10 +336,10 @@ class _Builder:
         # in Orly). Nur für Flüge mit Betreiber-Callsign; Landende enden hier.
         if not origin and self.origins is not None and callsign_airline(s.callsign):
             o = await self.origins.origin(s.icao24, s.callsign)
-            # Beginnt die Spur am eigenen Platz, wäre "BER→BER" nichts wert: Wer sinkt, kommt von einem Rundflug zurück
-            # (Herkunft offen), sonst ist er gerade gestartet und fliegt nur flach (Ziel offen).
+            # Beginnt die Spur am eigenen Platz, wäre "BER→BER" nichts wert: Wer sinkt oder auf den Platz zufliegt,
+            # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt nur flach (Ziel offen).
             home = bool(o) and o["origin"] == cfg.local_airport_iata
-            if o and not (home and returning(cfg, s, o)):
+            if o and not (home and s.icao24 in self.seq and (returning(cfg, s, o) or _towards_airport(cfg, s))):
                 origin = o["origin"]
                 if not dest and not home and s.icao24 in self.seq:
                     dest = cfg.local_airport_iata
