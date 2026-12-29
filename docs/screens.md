@@ -6,6 +6,8 @@ What the panel shows, in fixed tiers: a tier only gets its turn when no higher t
 
 **Turning cards off:** any card with `panels set home CARD_<ID>=0` ([configuration.md](configuration.md#per-panel-settings)), including clock and emergency. If no enabled card has anything to show, the panel stays dark.
 
+**Your own screens** for a single panel, without code: [custom-screens.md](custom-screens.md).
+
 **New Year:** at midnight the fireworks take over the panel for five minutes, ahead of flights and even during quiet hours (then at evening brightness); only an emergency comes first. For the rest of January 1 the fireworks are one card among many in tier 3. Not on New Year's Eve.
 
 **Calm mode (`CALM=1`):** less blinking and slower rotation, see [configuration.md](configuration.md#per-panel-settings).

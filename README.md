@@ -75,6 +75,7 @@ Keep port 8080 on your home network: it has no login, and `/display.json` roughl
 | [docs/hardware.md](docs/hardware.md) | parts, wiring, power, assembly, firmware, setup portal, OTA, signed updates |
 | [docs/configuration.md](docs/configuration.md) | server and panel settings, view-field calibration, logos, endpoints, monitoring, backups, updating |
 | [docs/screens.md](docs/screens.md) | every screen with images, tiers and conditions |
+| [docs/custom-screens.md](docs/custom-screens.md) | your own screens for a single panel, without code |
 | [docs/remote-panels.md](docs/remote-panels.md) | optional: panels for friends elsewhere, via Cloudflare Tunnel and Access |
 | [docs/development.md](docs/development.md) | tests, reference images, firmware checks, dependency pinning, code layout |
 

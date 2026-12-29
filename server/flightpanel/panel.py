@@ -22,6 +22,7 @@ from .astro import BrightTracker, Tracker, TrainTracker
 from .cards import CARDS
 from .cards.sky import SATS
 from .config import FW_CHANNELS, Config, in_hours, needs_setup
+from .custom import CustomCards
 from .geo import haversine_km
 from .idle import IdleScreen
 from .model import DisplayModel, State
@@ -106,6 +107,8 @@ class Panel:
         self.last_frame_fetch = 0.0     # setzt fetched() bei jedem Abruf des Bildes
         self.frame_count = 0
         self.diag: dict[str, int] = {}  # was sein ESP32 beim letzten Abruf meldete: nur Zahlen (web.parse_diag)
+        self.custom = CustomCards(app.server_cfg.data_dir, pid)     # eigene Karten, nur für dieses Panel
+        self.custom.changed()
         self.configure(cfg, updated, off, channel)
 
     def configure(self, cfg: Config, updated: float = 0.0, off: str | None = None, channel: str = "stable") -> None:
@@ -129,9 +132,15 @@ class Panel:
         self.metar = app.metar_for(cfg)
         self.idle = IdleScreen(cfg, CARDS, stats=self.stats, metar=self.metar, astro=self.sats, logos=app.logos,
                                names=app.names, airfield=self.airfield)
+        self.idle.set_custom(self.custom.cards)
         self.renderer = Renderer(cfg, app.logos, idle=self.idle,
                                  rotation=self.renderer.rotation if self.renderer is not None else None,
                                  cities=app.cities)
+
+    def sync_custom(self) -> None:
+        """Eigene Karten neu lesen, wenn sich ihre Dateien geändert haben (main.App._sync_panels)."""
+        if self.custom.changed():
+            self.idle.set_custom(self.custom.cards)
 
     def _setup_url(self) -> str:
         """Die Einstellungsseite für ein Panel außer Haus, solange Standort oder Sichtfeld fehlt; sonst "". Das Panel

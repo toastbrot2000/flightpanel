@@ -65,6 +65,7 @@ server/flightpanel/
   config.py      server settings from .env (Config.from_env), panel settings from the database (Config.for_panel)
   db.py          SQLite database data/flightpanel.db: panels, statistics, album, cache, issues
   panels.py      command line: panel settings, adding panels, database backups
+  custom.py      own cards for one panel from data/custom/<panel>/ (custom-screens.md)
   data.py        bundled data; storage.py atomic file writes
   issues.py      anomaly collection (/issues); cache.py responses with expiry; selfcheck.py trust-list check
 

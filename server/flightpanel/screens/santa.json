@@ -1,0 +1,16 @@
+{
+  "_": "Der Weihnachtsmann im Anflug. Format: docs/custom-screens.md",
+  "layout": "flyby",
+  "days": ["12-24"],
+  "hours": "15:00-06:00",
+  "lands": "00:00",
+  "distance_km": 12000,
+  "weight": 6,
+  "image": "santa.png",
+  "image2": "santa-2.png",
+  "line2": "Schlitten 1",
+  "line2_right": "{km} km",
+  "line3": "Rentiere: 9 · Ziel: alle",
+  "colors": {"line2": "red", "line2_right": "gold"},
+  "landed": {"line2_right": "gelandet!"}
+}

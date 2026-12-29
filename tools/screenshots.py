@@ -22,6 +22,7 @@ from datetime import datetime
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server"))
 from PIL import Image, ImageDraw
 
+from flightpanel import custom
 from flightpanel.cards import CARDS
 from flightpanel.config import Config
 from flightpanel.data import load_airlines, load_cities
@@ -127,6 +128,9 @@ def main() -> None:
         shots[cid] = card_image(r, cid)
     shots["santa"] = card_image(r, "santa", datetime(2026, 12, 24, 18, 0, 5).timestamp())
     shots["fireworks"] = card_image(r, "fireworks", datetime(2027, 1, 1, 0, 0, 4).timestamp())
+    example = custom.card(os.path.join(ROOT, "docs", "examples", "custom", "moon-flight.json"))
+    r.idle.set_custom([example])
+    shots["custom"] = card_image(r, example.id, datetime(2026, 7, 20, 14, 30, 5).timestamp())
     for name, img in shots.items():
         save(r, name, img)
     sheet = overview([shots[k] for k in ("flight-logo", "departures", "next", "radar", "flight-nologo", "iss")])
