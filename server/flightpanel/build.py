@@ -39,6 +39,7 @@ from .config import Config
 from .data import rare_match
 from .geo import FPM_PER_MS, FT_PER_M, KT_PER_MS, angle_diff, bearing_deg, haversine_km
 from .issues import Issues
+from .landings import Gap
 from .model import ARR, DEP, OVF, DisplayModel, Flight, State
 from .routes import leg_route
 from .view import Sighting, in_view, sighting, visibility
@@ -61,7 +62,8 @@ def _towards_airport(cfg: Config, s: State) -> bool:
 async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, dict],
                       horizon_s: float = 0, prev_course: float | None = None, issues: Issues | None = None,
                       route_files=None, origins=None, source: str = "live", recent: Recent | None = None,
-                      rare: dict | None = None, noted: set[str] | None = None) -> DisplayModel:
+                      rare: dict | None = None, noted: set[str] | None = None,
+                      gaps: dict[str, Gap] | None = None) -> DisplayModel:
     """adsb: adsbdb.AdsbDb (Routen, Flugzeugtypen). names: data/airlines.json.
     horizon_s: Zeit bis zum nächsten Abruf, für die Sichtfeld-Vorschau.
     prev_course: Landerichtung vom letzten Abruf, falls gerade niemand landet.
@@ -71,8 +73,9 @@ async def build_model(cfg: Config, states: list[State], adsb, names: dict[str, d
     Stand.
     rare: seltene Typen und Betreiber (data.load_rare), für Flight.rare.
     noted: was in diesem Abruf schon nach /issues gemeldet ist. Panels, die im selben Abruf ihr Modell bauen, teilen es
-    (main.App._poll): So zählt jede Auffälligkeit einmal je Abruf, nicht je Panel."""
-    b = _Builder(cfg, adsb, names, issues, origins, recent, rare, noted)
+    (main.App._poll): So zählt jede Auffälligkeit einmal je Abruf, nicht je Panel.
+    gaps: nimmt die gezeigten Airline-Flüge ohne passende Route auf, icao24 -> landings.Gap."""
+    b = _Builder(cfg, adsb, names, issues, origins, recent, rare, noted, gaps)
     if route_files is not None:
         # nur, wer eine Route brauchen kann, nicht der ganze Statistik-Abruf (SCAN_RADIUS_KM)
         b.stops = await route_files.routes([
@@ -226,7 +229,8 @@ class _Builder:
     """Was alle Schritte eines Abrufs brauchen: Quellen, Stationen der Flüge, Landefolge."""
 
     def __init__(self, cfg: Config, adsb, names: dict[str, dict], issues: Issues | None, origins,
-                 recent: Recent | None = None, rare: dict | None = None, noted: set[str] | None = None):
+                 recent: Recent | None = None, rare: dict | None = None, noted: set[str] | None = None,
+                 gaps: dict[str, Gap] | None = None):
         self.cfg = cfg
         self.adsb = adsb
         self.names = names
@@ -237,6 +241,7 @@ class _Builder:
         self.stops: dict[str, list] = {}     # Stationen aus den Streckenlisten, pro Callsign
         self.seq: dict[str, int] = {}        # icao24 -> Platz in der Landefolge
         self.etas: dict[str, float] = {}     # icao24 -> Sekunden bis zum Aufsetzen
+        self.gaps = gaps
         self._noted: set[str] = set() if noted is None else noted   # in diesem Abruf schon nach /issues gemeldet
 
     async def route_for(self, s: State) -> dict:
@@ -326,12 +331,16 @@ class _Builder:
         issues = self.issues if note else None
         ac = await self.adsb.aircraft(s.icao24)
         origin, dest = route.get("origin", ""), route.get("dest", "")
+        listed = ""             # die Route aus den Listen, wenn sie nicht passt
         if not route_plausible(route, s.lat, s.lon):
+            listed = f"{origin}-{dest}"
             log.info("Route %s %s-%s passt nicht zur Position, verworfen", s.callsign, origin, dest)
             if issues is not None and self._once(f"route_implausible:{s.callsign}"):
                 issues.note("route_implausible", s.callsign, s.callsign, route=f"{origin}-{dest}",
                             pos=[round(s.lat, 2), round(s.lon, 2)])
             origin = dest = ""
+        known = bool(origin and dest)
+        origin_by = ""
         # Herkunft aus der Flugspur, wenn keine Datenbank sie kennt (EJU9047: Spur beginnt
         # in Orly). Nur für Flüge mit Betreiber-Callsign; Landende enden hier.
         if not origin and self.origins is not None and callsign_airline(s.callsign):
@@ -340,7 +349,7 @@ class _Builder:
             # kommt von einem Rundflug zurück (Herkunft offen), sonst startete er eben und fliegt flach (Ziel offen).
             home = bool(o) and o["origin"] == cfg.local_airport_iata
             if o and not (home and s.icao24 in self.seq and (returning(cfg, s, o) or _towards_airport(cfg, s))):
-                origin = o["origin"]
+                origin, origin_by = o["origin"], "track"
                 if not dest and not home and s.icao24 in self.seq:
                     dest = cfg.local_airport_iata
         if airline and not (origin or dest) and issues is not None and self._once(f"route_unknown:{s.callsign}"):
@@ -392,4 +401,9 @@ class _Builder:
         )
         if f.seq is not None and f.status != ARR:
             f.status = ARR          # in der Landefolge, auch wenn die Route nichts sagt
+        if note and self.gaps is not None and airline and not known and callsign_airline(s.callsign):
+            # Der Status genügt nicht: Ohne Route ist DEP nur geraten, der Start kann auch ein Nachbarplatz sein
+            if self.recent is not None and self.recent.hint(s) == "dep":
+                origin, origin_by = cfg.local_airport_iata, "home"
+            self.gaps[s.icao24] = Gap(s.callsign, origin, origin_by, listed)
         return f

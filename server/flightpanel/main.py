@@ -40,6 +40,7 @@ from .data import load_airlines, load_airports, load_cities, load_rare
 from .db import COPY, Aside, Db, db_path
 from .emergency import Squawks
 from .issues import Issues, error_text
+from .landings import ASK_S, Gap, Landings
 from .logos import LogoStore, make_logo_store
 from .metar import MetarSource
 from .mock import mock_model
@@ -191,6 +192,8 @@ class App:
         self.origins = (Origins(self.session, self.cache, load_airports(data), self.issues,
                                 auth=None if self.opensky.anonymous else self.opensky.auth_headers)
                         if cfg.track_origin else None)
+        self.landings = (Landings(self.db, self.adsbfi, load_airports(data))
+                         if cfg.learn_routes and not cfg.mock else None)
         self.metars: dict[str, MetarSource] = {}       # je METAR-Station (metar_for)
         self.catalog = (Catalog(self.db, self.session, self.issues, trains_url=STARLINK_URL, bright_url=VISUAL_URL)
                         if cfg.iss else None)
@@ -489,10 +492,17 @@ class App:
 
     async def _model(self, p: Panel, states: list[State], noted: set[str]) -> DisplayModel:
         af = p.airfield
-        return await build_model(p.cfg, states, self.adsb, self.names, horizon_s=self.refresh_period(),
-                                 prev_course=af.landing_course if af else None, issues=self.issues,
-                                 route_files=self.route_files, origins=self.origins, source=self.active_source,
-                                 recent=af.recent if af else None, rare=self.rare, noted=noted)
+        gaps: dict[str, Gap] | None = {} if self.landings else None
+        model = await build_model(p.cfg, states, self.adsb, self.names, horizon_s=self.refresh_period(),
+                                  prev_course=af.landing_course if af else None, issues=self.issues,
+                                  route_files=self.route_files, origins=self.origins, source=self.active_source,
+                                  recent=af.recent if af else None, rare=self.rare, noted=noted, gaps=gaps)
+        if gaps:
+            try:
+                self.landings.watch(gaps, time.time())
+            except Exception as e:              # etwa Datenbank gesperrt: Das Sammeln darf kein Bild kosten
+                self._note_poll_error(e)
+        return model
 
     def _observe_airfields(self, panels: list[Panel], t0: float, states: Iterable[State] = ()) -> None:
         """Je Flughafen einmal nachführen (Landefolge, Abflüge, Landerichtung: in allen seinen Panels gleich) und
@@ -585,6 +595,16 @@ class App:
                 log.warning("Satelliten: %s", e)
             await asyncio.sleep(ISS_EVERY_S)
 
+    async def landings_loop(self) -> None:
+        """Die Flüge ohne Route bis zur Landung verfolgen (landings.py), auch in der Ruhezeit der Panels: Was abends
+        startet, landet nachts."""
+        while not self._stop.is_set():
+            await asyncio.sleep(ASK_S)
+            try:
+                await self.landings.ask(time.time())
+            except Exception as e:
+                self._note_poll_error(e)
+
     async def save_loop(self) -> None:
         while not self._stop.is_set():
             await asyncio.sleep(SAVE_EVERY_S)
@@ -603,6 +623,8 @@ class App:
         with self.db.transaction():
             self.cache.save()
             self.issues.save()
+            if self.landings:
+                self.landings.save()
             for af in self.airfields.values():
                 af.save()
             for p in self.panels.values():
@@ -617,6 +639,8 @@ class App:
         Kostet Millisekunden."""
         forgotten = self.issues.forget(now)
         pruned = self.cache.prune()
+        if self.landings:
+            self.landings.forget(now)
         copy = self._copy()
         self._dream_day = time.strftime("%Y-%m-%d", time.localtime(now))
         self.last_dream = {"at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)),
@@ -743,6 +767,7 @@ class App:
             "adsbdb_last_error": self.adsb.last_error,
             "routes_last_error": self.route_files.last_error if self.route_files else None,
             "track_last_error": self.origins.last_error if self.origins else None,
+            "landings_last_error": self.landings.last_error if self.landings else None,
             "cache_entries": len(self.cache),
             "issues": self.issues.report()["counts"],
             "dream": self.last_dream,
@@ -790,6 +815,8 @@ class App:
             loops.append(self.metar_loop())
         if self.catalog and not cfg.mock:
             loops.append(self.astro_loop())
+        if self.landings:
+            loops.append(self.landings_loop())
         if cfg.public:
             loops += await self._start_public()
         self._tasks = [asyncio.create_task(c) for c in loops]

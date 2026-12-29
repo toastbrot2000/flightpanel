@@ -2,8 +2,9 @@
 
 Darin: Panels mit ihren Einstellungen (config.py: Panel-Felder), je Panel Statistik und
 Sammelalbum (stats.py), der Zwischenspeicher der Routen- und Flugzeugdienste (cache.py),
-Auffälligkeiten (issues.py), fehlende Logos (logos.py), Bahndaten der ISS (astro.py) und
-Kleinkram in "state". Mitgelieferte Daten (airlines.json ...) bleiben JSON, Logos Dateien.
+Auffälligkeiten (issues.py), fehlende Logos (logos.py), Bahndaten der ISS (astro.py), wo Flüge
+ohne Route landeten (landings.py) und Kleinkram in "state". Mitgelieferte Daten (airlines.json ...)
+bleiben JSON, Logos Dateien.
 
 Nur dieses Modul importiert sqlite3. Die Speicher halten ihren Zustand im Arbeitsspeicher
 und schreiben Geändertes in App.save() (main.py) in einer Transaktion; was sie sich dafür
@@ -115,6 +116,19 @@ MIGRATIONS = [
     CREATE TABLE issues (key TEXT PRIMARY KEY, panel_id TEXT, data TEXT NOT NULL);
     CREATE TABLE logo_missing (code TEXT PRIMARY KEY, failed REAL NOT NULL);
     CREATE TABLE state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    """,
+    """
+    CREATE TABLE landings (                    -- wo Flüge ohne Route landeten (landings.py)
+        callsign TEXT NOT NULL,
+        since REAL NOT NULL,                   -- zuerst gesehen
+        day TEXT NOT NULL,
+        origin TEXT NOT NULL,                  -- IATA, leer: unbekannt
+        origin_by TEXT NOT NULL,               -- home | track
+        dest TEXT NOT NULL,                    -- IATA, leer: Landung nicht gesehen
+        how TEXT NOT NULL,                     -- ground | low
+        listed TEXT NOT NULL,                  -- was die Listen sagten
+        PRIMARY KEY (callsign, since)
+    );
     """,
 ]
 

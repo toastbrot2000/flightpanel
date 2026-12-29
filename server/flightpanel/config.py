@@ -346,6 +346,7 @@ class Config:
     # Routen: offene Streckenlisten zuerst (routes.py), dann adsbdb; ohne Route der Abflughafen aus der Flugspur
     route_files: bool = _env("ROUTE_FILES", True)
     track_origin: bool = _env("TRACK_ORIGIN", True)
+    learn_routes: bool = _env("LEARN_ROUTES", False)        # nur sammeln, wo Flüge ohne Route landen (landings.py)
     adsbdb_base: str = _env("ADSBDB_BASE", "https://api.adsbdb.com/v0")
 
     # --- Anzeige
