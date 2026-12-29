@@ -15,9 +15,12 @@ sich mit CARD_<ID>=0 abschalten.
   runway.py   Landerichtung, Pistenwechsel, Wetter, Nachtflugverbot
   album.py    Tagesstatistik, Sammelalbum, neue und seltene Flugzeuge, Flaute
   sky.py      Uhr, ISS, Sonnenauf- und -untergang
-  fun.py      Flugzeug und Taube, Weihnachten und Neujahr
+  fun.py      Flugzeug und Taube, Neujahr
+
+Weihnachten ist ein Dokument in screens/, im Format der eigenen Karten (custom.py, docs/custom-screens.md).
 """
 
+from ..custom import bundled
 from ..idle import Card
 from . import album, fun, runway, sky, traffic
 
@@ -60,7 +63,7 @@ CARDS = [
     Card("bright", sky.bright_cond, sky.bright_draw, tier=3, group="himmel", demo=sky.bright_demo),
     Card("sunset", sky.sunset_cond, sky.sunset_draw, tier=3, group="himmel", demo=sky.sunset_demo),
     Card("sunrise", sky.sunrise_cond, sky.sunrise_draw, tier=3, group="himmel", demo=sky.sunrise_demo),
-    Card("santa", fun.santa_cond, fun.santa_draw, tier=3, group="saison", demo=fun.santa_demo),
+    bundled("santa", group="saison"),
     # Neujahr; um Mitternacht zeigt render.py das Feuerwerk ein paar Minuten vor allem außer dem Notfall
     Card("fireworks", fun.fireworks_cond, fun.fireworks_draw, tier=3, group="saison", demo=lambda ctx: {}),
     # Stufe 4: Spielereien, nur wenn gar nichts los ist

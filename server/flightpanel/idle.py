@@ -100,6 +100,7 @@ class Card:
     tier: int = 3                         # 0 Notfall, 2 Verkehr am Platz, 3 wenig los, 4 Spielereien
     live: bool = False                    # braucht frische Flugdaten
     demo: Callable[[Ctx], Any] | None = None   # Beispieldaten für /frame.png?card=<id>
+    listed: bool = True                   # False: eigene Karte (custom.py), vor ihrem Tag nirgends zu finden
 
 
 class IdleScreen:
@@ -122,12 +123,21 @@ class IdleScreen:
     def enabled(self, cid: str) -> bool:
         return cid in self.cards and cid not in self.cfg.cards_off
 
+    def set_custom(self, cards: list[Card]) -> None:
+        """Die eigenen Karten dieses Panels (custom.py) austauschen; die mitgelieferten bleiben."""
+        self.cards = {cid: c for cid, c in self.cards.items() if c.listed} | {c.id: c for c in cards}
+
     def _fail(self, cid: str, what: str, e: Exception) -> None:
         """Fehler einer Karte loggen, höchstens einmal pro Stunde je Karte."""
         now = time.time()
         if now - self._errors.get(cid, 0) > 3600:
             self._errors[cid] = now
             log.exception("Karte %s: %s fehlgeschlagen: %s", cid, what, e)
+
+    def _secret(self, cid: str, ctx: Ctx) -> bool:
+        """Eine eigene Karte, die gerade nicht dran ist: Die Vorschau kennt sie dann so wenig wie eine falsche ID."""
+        c = self.cards[cid]
+        return not c.listed and c.cond(ctx) is None
 
     def candidates(self, ctx: Ctx) -> dict[str, Hit]:
         """Die eingeschalteten Karten, die gerade etwas zu sagen haben."""
@@ -201,7 +211,7 @@ class IdleScreen:
         wenn keine dran ist (Panel bleibt dunkel). preview: Vorschau mit ?card=, zählt
         nicht als gezeigt und zeigt auch abgeschaltete Karten."""
         ctx = self.context(model, now)
-        if force and force in self.cards:
+        if force and force in self.cards and not (preview and self._secret(force, ctx)):
             c = self.cards[force]
             try:
                 h = c.cond(ctx)
@@ -248,5 +258,5 @@ class IdleScreen:
                        "state": "off" if not self.enabled(cid) else "active" if cid in cands else "idle",
                        "urgent": bool(cands.get(cid) and cands[cid].urgent),
                        "data": js(cands[cid].data) if cid in cands else None}
-                      for cid, c in self.cards.items()],
+                      for cid, c in self.cards.items() if c.listed or cid in cands],
         }

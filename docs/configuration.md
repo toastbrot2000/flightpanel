@@ -233,7 +233,7 @@ Logos are trademarks of their owners; they stay on your server.
 
 ## Data and backups
 
-Everything that changes lives in `data/`: the database `flightpanel.db` (panels and their settings, statistics, album, cache, issues) and the logos in `logos/`. These survive updates.
+Everything that changes lives in `data/`: the database `flightpanel.db` (panels and their settings, statistics, album, cache, issues) the logos in `logos/` and your own screens in `custom/` ([custom-screens.md](custom-screens.md)). These survive updates.
 
 - **Don't put `data/` in a synced folder** (OneDrive, Dropbox, …): the database is written continuously (with `-wal` and `-shm` files next to it). If the project lives in one, exclude `data/` from syncing.
 - **Backups:** back up `data/`, but use the nightly copy `data/flightpanel.db.bak` rather than the live database (data still in `flightpanel.db-wal` would be missing). For a copy at a specific moment:
@@ -252,6 +252,7 @@ cp /path/to/old/.env .env                       # Linux: check PUID, PGID
 cp /path/to/backup.db data/flightpanel.db       # a copy made with panels backup, see above
 chmod 640 data/flightpanel.db
 cp -r /path/to/old/data/logos/own data/logos/   # your own logos, if any
+cp -r /path/to/old/data/custom data/            # your own screens, if any
 docker compose up -d --build
 docker compose exec flightpanel python3 -m flightpanel.fetch_logos
 ```

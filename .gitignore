@@ -21,6 +21,8 @@ data/stats.json
 data/tle.txt
 # Logos are airline trademarks: the server fetches them itself, hand-made ones stay local too
 data/logos/*
+# Your own cards for single panels (docs/custom-screens.md): private, stay on the server
+data/custom/
 # Firmware releases (tools/fw_release.sh): signed images belong on the server, not in the repository
 data/firmware/
 

@@ -1,11 +1,11 @@
-"""Spielereien für wenn gar nichts los ist (Flugzeug und Taube) und Saison:
-Weihnachten und Neujahr."""
+"""Spielereien für wenn gar nichts los ist (Flugzeug und Taube) und Neujahr. Weihnachten ist ein Dokument
+(screens/santa.json, gelesen von custom.py)."""
 
 from datetime import datetime
 
 from .. import sprites
-from ..colors import ARR_C, GOLD, INFO, MUTED, RED, dim
-from ..draw import ROW1, ROW2, ROW3, center, km, line, right, text
+from ..colors import ARR_C, GOLD, INFO, MUTED, dim
+from ..draw import ROW1, ROW2, ROW3, center, text
 from ..fonts import FONT_BIG, FONT_MID, FONT_SMALL
 from ..idle import Ctx, Hit
 from .common import slot_rng
@@ -52,35 +52,6 @@ def pigeon_draw(img, ctx, d, t_in, f):
 
 
 # ------------------------------------------------------------------- Saison --
-def santa_cond(ctx: Ctx):
-    t = datetime.fromtimestamp(ctx.now)
-    if ((t.month, t.day) == (12, 24) and t.hour >= 15) or ((t.month, t.day) == (12, 25) and t.hour < 6):
-        start = t.replace(month=12, day=24, hour=15, minute=0, second=0, microsecond=0).timestamp()
-        if t.day == 25:
-            start -= 86400
-        left = max(0.0, 12000 * (1 - (ctx.now - start) / (9 * 3600)))
-        return Hit({"km": left}, weight=6)
-    return None
-
-
-def santa_demo(ctx: Ctx):
-    return {"km": 12000}
-
-
-def santa_draw(img, ctx, d, t_in, f):
-    W = img.width
-    sw = sprites.width(sprites.SLEIGH)
-    x = int(-sw + (W + sw) * (t_in / max(1.0, ctx.cfg.idle_seconds)))
-    pal = dict(sprites.SLEIGH_PAL)
-    if not ctx.blink_on:
-        pal["n"] = (120, 20, 20)
-    sprites.blit(img, sprites.SLEIGH, x, 2, pal, f)
-    left = "gelandet!" if d["km"] <= 0 else f"{km(d['km'])} km"
-    FONT_MID.draw(img, 0, ROW2, "Schlitten 1", dim(RED, f))
-    right(img, FONT_MID, ROW2, left, GOLD, f)
-    line(img, 0, ROW3, "Rentiere: 9 · Ziel: alle", INFO, f)
-
-
 NEW_YEAR_S = 5 * 60         # so lange gehört das Panel um Mitternacht dem Feuerwerk
 
 

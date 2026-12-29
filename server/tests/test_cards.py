@@ -135,9 +135,10 @@ def test_view_line_texts():
 def test_date_and_time_windows():
     assert runway.curfew_cond(ctx(ts(2026, 10, 10, 2, 0))) is not None
     assert runway.curfew_cond(ctx(ts(2026, 10, 10, 12, 0))) is None
-    assert fun.santa_cond(ctx(ts(2026, 12, 24, 18, 0))).data["km"] > 0
-    assert fun.santa_cond(ctx(ts(2026, 12, 25, 5, 0))) is not None
-    assert fun.santa_cond(ctx(ts(2026, 12, 24, 10, 0))) is None
+    santa = next(c for c in CARDS if c.id == "santa")
+    assert santa.cond(ctx(ts(2026, 12, 24, 18, 0))).data["left_s"] == 6 * 3600
+    assert santa.cond(ctx(ts(2026, 12, 25, 5, 0))).data["left_s"] == 0
+    assert santa.cond(ctx(ts(2026, 12, 24, 10, 0))) is None and santa.cond(ctx(ts(2026, 12, 25, 6, 0))) is None
     assert fun.fireworks_cond(ctx(ts(2026, 12, 31, 23, 30))) is None       # an Silvester noch nicht
     assert fun.fireworks_cond(ctx(ts(2027, 1, 1, 0, 0, 30))) is not None
     assert fun.fireworks_cond(ctx(ts(2027, 1, 1, 15, 0))) is not None       # Neujahr den Tag über

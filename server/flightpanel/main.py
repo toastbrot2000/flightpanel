@@ -306,6 +306,8 @@ class App:
             else:
                 p.configure(cfg, row["updated"], off, channel)
                 log.info("Panel %s: Einstellungen übernommen", pid)
+        for p in self.panels.values():
+            p.sync_custom()
 
     def _note_off(self, pid: str, why: str) -> None:
         """Ein weiteres Panel, dessen Fenster zu weit vom Flughafen liegt (config.too_far): Es ruft nicht ab, statt

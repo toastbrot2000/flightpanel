@@ -582,7 +582,8 @@ class Handlers:
         tried = self._layout(req)                   # ?layout=: eine Probeansicht, auch die eigene Aufteilung
         layout = tried or p.cfg.layout
         card = req.query.get("card", "")
-        if card not in p.idle.cards:
+        cards = [c for c in p.idle.cards.values() if c.listed]      # eigene Karten verrät die Seite nicht
+        if card not in {c.id for c in cards}:
             card = ""
         esc = html.escape
         if card:
@@ -609,7 +610,7 @@ class Handlers:
                           f'<div class="chips" role="group" aria-labelledby="cg-{i}">' + "".join(
                               f'<a class="chip" href="{esc(f"/?layout={layout}&card={c.id}")}"'
                               f'{current(c.id == card)}>{esc(ABOUT.get(c.id, (c.id,))[0])}</a>' for c in cards)
-                          + "</div>" for i, (g, cards) in enumerate(_by_group(p.idle.cards.values()))),
+                          + "</div>" for i, (g, cards) in enumerate(_by_group(cards))),
             links=tech_links(self.links))
         return web.Response(text=page, content_type="text/html", headers=NO_STORE)
 
