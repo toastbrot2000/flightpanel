@@ -4,7 +4,7 @@ Plausibilität."""
 import asyncio
 
 from conftest import BER, DATA, NAMES, FakeAdsb, make_cfg, state
-from flightpanel.airlines import route_plausible
+from flightpanel.airlines import flying_away, route_plausible
 from flightpanel.airport import Recent, returning
 from flightpanel.build import build_model
 from flightpanel.cache import Cache
@@ -152,6 +152,74 @@ def test_a_sightseeing_flight_does_not_come_from_its_destination():
     away = state(cs="EZY1", lat=lat, lon=lon, alt=1800, track=69, vrate=8)
     f = asyncio.run(build_model(make_cfg(), [away], FakeAdsb(), NAMES, origins=Origins())).flights[0]
     assert f.origin == "BER"
+
+
+LYS = (45.7256, 5.0811)
+
+
+def _over(track, alt=9000, squawk=""):
+    """Auf halber Strecke zwischen BER und NCE."""
+    return state(cs="EWG77", lat=(BER[0] + NCE[0]) / 2, lon=(BER[1] + NCE[1]) / 2, alt=alt, track=track,
+                 squawk=squawk)
+
+
+def _wide():
+    return make_cfg(home_lat=48.0, home_lon=10.4, max_alt_m=13000, radius_km=150)
+
+
+def _flight(s, adsb, **kw):
+    f = asyncio.run(build_model(_wide(), [s], adsb, NAMES, **kw)).flights[0]
+    return f.origin, f.dest
+
+
+ONLY_OUTBOUND = {"EWG77": {"origin": "BER", "dest": "NCE", "origin_pos": list(BER), "dest_pos": list(NCE)}}
+
+
+def test_a_route_against_the_heading_is_the_outbound_flight():
+    """Die Datenbank kennt nur BER-NCE, das Flugzeug fliegt nach Norden: Rückflug, wenn die Spur in Nizza beginnt."""
+    class Origins:
+        def __init__(self, iata, pos):
+            self.found = {"origin": iata, "origin_pos": list(pos)}
+
+        async def origin(self, icao24, callsign):
+            return self.found
+
+    adsb = FakeAdsb(ONLY_OUTBOUND)
+    assert _flight(_over(195), adsb) == ("BER", "NCE")
+    assert _flight(_over(15), adsb) == ("", "")
+    assert _flight(_over(15), adsb, origins=Origins("NCE", NCE)) == ("NCE", "BER")
+    assert _flight(_over(15, alt=3000), adsb) == ("BER", "NCE")         # tief: Der Kurs sagt nichts
+    # Laut Spur in BER gestartet oder im Notfall: Es kehrt um, die Route stimmte
+    assert _flight(_over(15), adsb, origins=Origins("BER", BER)) == ("BER", "NCE")
+    assert _flight(_over(15, squawk="7700"), adsb) == ("BER", "NCE")
+    # Start nicht am Ziel des Hinflugs: Ziel offen
+    assert _flight(_over(15), adsb, origins=Origins("LYS", LYS)) == ("LYS", "")
+
+
+def test_the_right_direction_wins_whichever_source_has_it():
+    class Lists:
+        async def routes(self, states):
+            return {"EWG77": stops(("BER", BER), ("NCE", NCE))}
+
+    back = {"EWG77": {"origin": "NCE", "dest": "BER", "origin_pos": list(NCE), "dest_pos": list(BER)}}
+    assert _flight(_over(15), FakeAdsb(back), route_files=Lists()) == ("NCE", "BER")
+
+
+def test_a_detour_is_not_the_way_back():
+    """Helsinki-Tokio um Russland herum: erst nach Süden, weg von beiden."""
+    route = {"origin_pos": [60.32, 24.96], "dest_pos": [35.76, 140.39]}
+    assert not flying_away(route, state(lat=56, lon=24, alt=10000, track=180))
+
+
+def test_track_adds_the_origin_and_keeps_a_known_destination():
+    class Origins:
+        async def origin(self, icao24, callsign):
+            return {"origin": "CPH", "origin_pos": [55.6179, 12.656]}
+
+    s = state(cs="EWG77", lat=52.5, lon=13.4, alt=5500, track=200)
+    adsb = FakeAdsb({"EWG77": {"origin": "", "dest": "NCE"}})
+    f = asyncio.run(build_model(make_cfg(), [s], adsb, NAMES, origins=Origins())).flights[0]
+    assert (f.origin, f.dest) == ("CPH", "NCE")
 
 
 def test_round_trip_takes_the_leg_the_plane_is_on():

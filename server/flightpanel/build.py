@@ -17,6 +17,7 @@ from .aircraft import aircraft_class, describe, registration
 from .airlines import (
     AIRLINER_CATEGORIES,
     callsign_airline,
+    flying_away,
     is_airline,
     note_operator,
     route_plausible,
@@ -234,6 +235,7 @@ class _Builder:
         self.origins = origins
         self.recent = recent
         self.rare = rare or {"types": {}, "callsigns": {}}
+        self.back: dict[str, dict] = {}      # Callsign -> Route, gegen die es gerade fliegt (flying_away)
         self.stops: dict[str, list] = {}     # Stationen aus den Streckenlisten, pro Callsign
         self.seq: dict[str, int] = {}        # icao24 -> Platz in der Landefolge
         self.etas: dict[str, float] = {}     # icao24 -> Sekunden bis zum Aufsetzen
@@ -253,11 +255,20 @@ class _Builder:
                 route = {**route, "airline": operator}
         hint = self.recent.hint(s) if self.recent is not None else None
         leg = leg_route(self.stops.get(s.callsign) or [], s, self.cfg.local_airport_iata, hint)
-        if leg and route_plausible(leg, s.lat, s.lon):
+        if leg and route_plausible(leg, s.lat, s.lon) and (self._fits(leg, s) or not self._fits(route, s)):
             route = {**route, **leg}
-        if returning(self.cfg, s, route, hint):
+        # Fliegt es unterwegs auf den Anfang der Route zu, ist sie der Hinflug. Im Notfall kehrt es eher um.
+        away = s.squawk not in EMERGENCY and route_plausible(route, s.lat, s.lon) and flying_away(route, s)
+        if away:
+            self.back[s.callsign] = route
+        if away or returning(self.cfg, s, route, hint):
             route = {k: v for k, v in route.items() if k not in ("origin", "dest", "origin_pos", "dest_pos")}
         return route
+
+    @staticmethod
+    def _fits(route: dict, s: State) -> bool:
+        return bool(route.get("origin") and route.get("dest") and route_plausible(route, s.lat, s.lon)
+                    and not flying_away(route, s))
 
     async def rank(self, cands: list[Candidate]) -> list[tuple[State, Sighting, int, dict, bool]]:
         """(State, Sichtung, Sichtbarkeit, Route, Airline) in Anzeigereihenfolge. Ob
@@ -341,8 +352,13 @@ class _Builder:
             home = bool(o) and o["origin"] == cfg.local_airport_iata
             if o and not (home and s.icao24 in self.seq and (returning(cfg, s, o) or _towards_airport(cfg, s))):
                 origin = o["origin"]
+                back = self.back.get(s.callsign, {})
                 if not dest and not home and s.icao24 in self.seq:
                     dest = cfg.local_airport_iata
+                elif not dest and back.get("dest") == origin:       # am Ziel des Hinflugs gestartet: Rückflug
+                    dest = back["origin"]
+                elif not dest and back.get("origin") == origin:     # doch der Hinflug, es kehrt unterwegs um
+                    dest = back["dest"]
         if airline and not (origin or dest) and issues is not None and self._once(f"route_unknown:{s.callsign}"):
             issues.note("route_unknown", callsign_airline(s.callsign) or s.callsign, s.callsign)
         # Betreiber auch ohne Ziffer im Callsign (BPOBER -> Bundespolizei), nur für den Namen
