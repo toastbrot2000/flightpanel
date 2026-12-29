@@ -39,6 +39,7 @@ Copy `.env.example` to `.env`; every setting is explained there. Missing or empt
 | `ADSBLOL_KEY` | empty | adsb.lol API key: 7200 requests a day for feeders, 1000 on request, instead of 500; sent to adsb.lol only |
 | `POLL_INTERVAL` | `20` | seconds between fetches (minimum 5) |
 | `ROUTE_FILES`, `TRACK_ORIGIN` | `1`, `1` | routes from the open VRS route lists (one small file per airline from GitHub, once a day) before adsbdb; origin airport from the OpenSky track when no route is known |
+| `LEARN_ROUTES` | `0` | `1` follows shown flights without a fitting route until they land (one adsb.fi request every 2 min, only while such a flight is open) and lists where they went at `/landings`; it only collects, no panel shows any of it |
 | `OPENSKY_CLIENT_ID`, `OPENSKY_CLIENT_SECRET` | empty | OpenSky API client; anonymous gets 400 credits a day, with an account 4000 |
 | `ISS` | `1` | satellite orbit data from CelesTrak once a day (ISS, Tiangong, fresh Starlink trains, the brightest other satellites), for the `iss`, `tiangong`, `starlink` and `bright` cards |
 | `WIDTH`, `HEIGHT` | `128`, `32` | display size; must match the firmware (`firmware/include/config.h`), and the layouts assume 32 px height |
@@ -204,6 +205,7 @@ Logos are trademarks of their owners; they stay on your server.
 | `/ok` | `ok` with 200, otherwise 503 and the reasons; for the Docker health check and an uptime monitor |
 | `/ok?panel=<id>` | the same for one panel only (fresh data for its region, its ESP32 fetching while it should be bright): one uptime-monitor entry per panel, also for a panel far away; 404 for an unknown id |
 | `/issues` | collected anomalies (below); `POST /issues/clear` empties the list |
+| `/landings` | with `LEARN_ROUTES=1`: where flights without a route landed, and which routes repeat (`confirmed`: same route on two days, `shareable`: contains no OpenSky data); LAN port only |
 | `/stats` | daily statistics, collection album, rare sightings, landing direction |
 | `/idle` | idle cards: tier, whether they currently have something to say, which one is showing |
 | `/settings` | setup, then the settings on `/`; only with `SETTINGS_PAGE=1` |

@@ -262,6 +262,8 @@ def make_web_app(app: "App") -> web.Application:
     add(web_app, "GET", "/ok", h.ok)
     add(web_app, "GET", "/issues", h.issues)
     add(web_app, "POST", "/issues/clear", h.issues_clear)
+    if app.landings:
+        add(web_app, "GET", "/landings", h.landings)
     if cfg.settings_page:
         # nur mit dem Schalter geladen
         from .settings import SettingsPage
@@ -636,6 +638,9 @@ class Handlers:
 
     async def issues(self, req: web.Request) -> web.Response:
         return _pretty(self.app.issues_report())
+
+    async def landings(self, req: web.Request) -> web.Response:
+        return _pretty(self.app.landings.report(), NO_STORE)
 
     async def issues_clear(self, req: web.Request) -> web.Response:
         if self.foreign(req):

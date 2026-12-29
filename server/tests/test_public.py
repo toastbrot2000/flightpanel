@@ -408,7 +408,8 @@ def test_the_server_pages_do_not_exist_outside(tmp_path):
     async def run():
         async with public(tmp_path) as (app, _gate, client):
             app.issues.note("exception", "x")
-            for method, path in (("GET", "/health"), ("GET", "/ok"), ("GET", "/issues"), ("POST", "/issues/clear"),
+            for method, path in (("GET", "/health"), ("GET", "/ok"), ("GET", "/issues"), ("GET", "/landings"),
+                                 ("POST", "/issues/clear"),
                                  ("GET", "/frame"), ("GET", "/gibt-es-nicht"), ("GET", "/static/../web.py"),
                                  ("PUT", "/settings"), ("DELETE", "/panel/frame")):
                 assert (await client.request(method, path)).status == 401, (method, path)

@@ -129,10 +129,11 @@ class AdsbLol:
         return states
 
     async def _get(self, url: str, limit: float) -> dict:
-        wait = self._last_get + self.MIN_GAP_S - time.monotonic()
-        if wait > 0:
-            await asyncio.sleep(wait)
-        self._last_get = time.monotonic()
+        now = time.monotonic()
+        # Den Platz vor dem Warten belegen: Zwei Abrufe zugleich (Positionen, fetch_hex) gingen sonst zusammen los
+        self._last_get = max(now, self._last_get + self.MIN_GAP_S)
+        if self._last_get > now:
+            await asyncio.sleep(self._last_get - now)
         # mit Schlüssel keiner Umleitung folgen: aiohttp schickte ihn auch an einen fremden Server
         extra = {"headers": self.headers, "allow_redirects": False} if self.headers else {}
         async with self.session.get(url, timeout=aiohttp.ClientTimeout(total=limit), **extra) as r:
@@ -149,4 +150,16 @@ class AdsbLol:
 class AdsbFi(AdsbLol):
     KEY, NAME = "adsbfi", "adsb.fi"
     URL = "https://opendata.adsb.fi/api/v3/lat/{lat:.4f}/lon/{lon:.4f}/dist/{nm}"
+    HEX_URL = "https://opendata.adsb.fi/api/v2/icao/{}"
     MIN_GAP_S = 1.1
+
+    async def fetch_hex(self, icaos: list[str]) -> list[State]:
+        """Bestimmte Flugzeuge, wo auch immer sie sind, in einer Anfrage (landings.py). Unbekannte und solche ohne
+        Empfang fehlen. Ein 429 bremst auch fetch, sonst bleibt dessen Zustand (last_ok, last_error) unberührt."""
+        wait = self.backoff_until - time.time()
+        if wait > 0:
+            raise Paused(f"Pause nach Rate-Limit, noch {wait:.0f} s")
+        j = await self._get(self.HEX_URL.format(",".join(icaos)), ATTEMPT_TIMEOUTS_S[-1])
+        if not isinstance(j, dict) or not isinstance(j.get("ac"), list):
+            raise RuntimeError("Antwort ohne Flugzeugliste")
+        return [s for s in (parse(ac) for ac in j["ac"]) if s is not None]
